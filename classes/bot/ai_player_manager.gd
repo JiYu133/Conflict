@@ -5,6 +5,11 @@ extends Node
 ## The console's bot command is an entity command; the runtime type is AIPlayer.
 
 @export var player_path: NodePath
+## Bots that no encounter director claims (e.g. spawned with the console's
+## "bot add" on a sandbox map) get a standalone AIPlayerBrain: they patrol their
+## spawn point and fight any enemy they see. Same-faction bots share enemy
+## reports through one AIBlackboard.
+@export var auto_brain: bool = true
 var last_error: String = ""
 var initial_spawn_transform: Transform3D = Transform3D.IDENTITY
 
@@ -18,6 +23,8 @@ var _spawn_captured := false
 var _pending_model_loads: Array[WeakRef] = []
 var _model_load_worker_active := false
 var physical_damage_enabled: bool = true
+var _standalone_navigation: AINavigationService
+var _standalone_blackboards: Dictionary = {}
 
 
 func _ready() -> void:
@@ -141,7 +148,29 @@ func _drain_model_load_queue() -> void:
 			if ai_player.health_system:
 				ai_player.health_system.set_physical_damage_enabled(physical_damage_enabled)
 			ai_player_ready.emit(ai_player)
+			if auto_brain and not get_brain(ai_player):
+				_create_standalone_brain(ai_player)
 	_model_load_worker_active = false
+
+
+func _create_standalone_brain(ai_player: AIPlayer) -> void:
+	if not _standalone_navigation:
+		_standalone_navigation = AINavigationService.new()
+		_standalone_navigation.name = "StandaloneAINavigation"
+		add_child(_standalone_navigation)
+	var faction := int(ai_player.faction)
+	var squad := AISquadCommander.new()
+	squad.initialize(faction, ai_player.global_position, ai_player.global_position)
+	if _standalone_blackboards.has(faction):
+		squad.blackboard = _standalone_blackboards[faction]
+	else:
+		_standalone_blackboards[faction] = squad.blackboard
+	squad.add_member(ai_player)
+	var brain := AIPlayerBrain.new()
+	brain.name = "StandaloneBrain_%d" % ai_player.ai_player_id
+	add_child(brain)
+	brain.initialize(ai_player, squad, _standalone_navigation, ai_player.ai_config)
+	register_brain(ai_player, brain)
 
 
 ## Registers the runtime brain owned by a director/squad. Keeping this registry
