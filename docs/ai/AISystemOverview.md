@@ -68,7 +68,7 @@ BasePlayer             与玩家完全相同的移动/武器/医疗实体
 | 10 | Chase | 看见目标（射程外） | 追向目标 |
 | 11 | Search | `has_enemy_memory` | 去最后已知位置，超时后遗忘 |
 | 12 | Move to objective | 未到任务点 | 跑向任务点 |
-| 13 | Patrol (hold) | — | 原地驻守 |
+| 13 | Patrol | — | 在任务点周围 8m 内随机走动、停留 |
 
 "瞄准 + 开火"是一个 `BTParallel`：**Aim At Target** 每帧通过瞄准接口转向目标，并把"是否已对准"写到黑板变量 `aim_ready`；**Fire At Target** 只在 `aim_ready` 为真时按 Profile 的点射节奏扣扳机。
 
@@ -101,6 +101,7 @@ BasePlayer             与玩家完全相同的移动/武器/医疗实体
 | Fire At Target | `aim_ready` 时点射 |
 | Reload Weapon / Clear Malfunction | 换弹 / 排障 |
 | Search Last Known | 搜索最后已知位置 |
+| Patrol Area | 在中心点周围随机巡逻 |
 | Follow Squad Command | 执行玩家的小队命令 |
 
 任务一律通过 Brain 调用玩家接口：移动走虚拟输入，开火走扳机输入；不要在任务里直接写 `velocity`、生成子弹或调用伤害接口。
@@ -140,6 +141,8 @@ Brain 提供的瞄准相关工具：`get_eye_position()`、`get_target_aim_point
 2. **视野角** — `field_of_view_degrees`（默认 120°），`within_fov()`
 3. **视线** — `can_see()` 从眼睛向目标胸口发射线；射线碰到自己的碰撞体（胶囊、hitbox、布娃娃骨骼、武器）会被记住并跳过
 
+只有活着且清醒的敌人才算目标（`is_threat()`）；已昏迷倒地的敌人会被放过，bot 不会一直拿枪对着尸体。
+
 三者全部通过才算"看见"。看见之后仍不立即开火：`reaction_time`（默认 0.25s）期间走 "React to new target" 分支，只转向不开火；`sight_check_interval`（0.20s）限制全量扫描频率。目标离开视野后由 `target_memory_time`（5s）维持记忆，超时才丢失——这是 AI 会朝最后已知位置搜索而不是瞬间遗忘的原因。
 
 高度基准：`BasePlayer` 的原点是胶囊中心（站立时离地约 0.9m），眼睛取原点 +0.6m、胸口取 +0.3m（来自头部/上躯干 hitbox）。
@@ -171,12 +174,17 @@ Brain 提供的瞄准相关工具：`get_eye_position()`、`get_target_aim_point
 
 AI 系统本身不定义胜负、目标或撤离。它只消费黑板上的 `objective_position` / `extraction_position` / `retreat_order`。这些值由 [遭遇战系统](../encounter/EncounterSystemOverview.md) 的 `EncounterAIDirector` 写入。
 
-没有 `EncounterController` 的场景里，Brain 会把 `AIPlayerManager` 里的所有 AIPlayer 和玩家当作可感知对象，因此可以单独生成 AI 做射击测试。
+没有 `EncounterController` 的场景里，Brain 会把 `AIPlayerManager` 里的所有 AIPlayer 和玩家当作可感知对象。
+
+**独立 Brain**：`AIPlayerManager.auto_brain`（默认开）。没有被遭遇战接管的 bot（比如控制台 `bot add` 生成的）在加载完成后自动获得一个 Brain：以出生点为任务点巡逻，看到敌人就打。同阵营的独立 bot 共用一块 `AIBlackboard`，一个发现敌人，其他人也会过来。遭遇战的 bot 在生成当帧就由 `EncounterAIDirector` 注册了 Brain，不会重复创建。
 
 ## 测试与调试
 
 - `tests/ai_behavior_check.tscn` — 真实 AIPlayer 端到端：瞄准接口未对准时不开火；两个 bot 从感知距离外出发，走向任务点、发现、瞄准、开火并命中。
+- `tests/ai_standalone_check.tscn` — 只用 `AIPlayerManager` 生成（同控制台）：自动获得 Brain、单独的 bot 会巡逻、敌对 bot 互相交火并命中。
 - `tests/ai_aim_check.tscn` — 视角/身体/脊柱/枪口的一致性。
+
+测试自带一块平地，不依赖 TestMap 的地形（当前 TestMap 的 Terrain3D 地形数据不在仓库里）。
 
 ```text
 godot --headless --path . --fixed-fps 60 tests/ai_behavior_check.tscn

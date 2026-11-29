@@ -41,6 +41,8 @@ func _run() -> void:
 	var player := map.get_node("CharacterBody3D") as BasePlayer
 	player.global_position = Vector3(150, 1, 150)
 	_manager = map.get_node("AIPlayerManager") as AIPlayerManager
+	# This check builds its own brains; tests/ai_standalone_check covers auto_brain.
+	_manager.auto_brain = false
 	_navigation = AINavigationService.new()
 	add_child(_navigation)
 

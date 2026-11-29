@@ -49,7 +49,7 @@ func _build_root() -> BTTask:
 			_branch("Search", [_flag("has_enemy_memory")], _task("search_last_known")),
 			_branch("Move to objective", [_flag("at_objective", false)],
 				_task("move_to", {destination_var = &"objective_position", run = true})),
-			_task("hold_position", {custom_name = "Patrol objective (hold)"}),
+			_task("patrol_area"),
 		]),
 	])
 	return root

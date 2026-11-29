@@ -155,7 +155,7 @@ func update_perception(delta: float) -> void:
 		_target_visible = false
 		return
 	var now := _now()
-	if target and (not is_instance_valid(target) or not target.is_alive):
+	if target and not is_threat(target):
 		target = null
 	_sight_timer -= delta
 	if _sight_timer <= 0.0:
@@ -163,7 +163,7 @@ func update_perception(delta: float) -> void:
 		_sight_timer = combat_profile.sight_check_interval
 	if not target and squad:
 		var reported := squad.blackboard.enemy_actor
-		if is_instance_valid(reported) and reported.is_alive \
+		if is_threat(reported) \
 				and squad.blackboard.has_fresh_enemy(now, combat_profile.target_memory_time):
 			target = reported
 			target_acquired_time = now
@@ -210,6 +210,14 @@ func forget_enemy() -> void:
 		squad.blackboard.enemy_confidence = 0.0
 
 
+## An enemy worth engaging: alive and conscious. Downed players are left alone
+## so a bot does not keep its gun on a body.
+func is_threat(actor: BasePlayer) -> bool:
+	if not is_instance_valid(actor) or not actor.is_alive:
+		return false
+	return actor.health_system == null or actor.health_system.get_state() != MedicalEnums.HealthState.UNCONSCIOUS
+
+
 func can_see(actor: BasePlayer) -> bool:
 	var world := bot.get_world_3d()
 	if not world or not actor:
@@ -252,7 +260,7 @@ func _scan_for_enemy(now: float) -> void:
 	var best: BasePlayer
 	var best_distance := combat_profile.perception_distance
 	for actor in _get_known_actors():
-		if actor == bot or not actor.is_alive or actor.faction == bot.faction:
+		if actor == bot or actor.faction == bot.faction or not is_threat(actor):
 			continue
 		var distance := bot.global_position.distance_to(actor.global_position)
 		if distance > best_distance or not within_fov(actor):
