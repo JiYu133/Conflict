@@ -27,6 +27,15 @@ func _ready() -> void:
 func _run() -> void:
 	var map := (load("res://assets/map/TestMap.tscn") as PackedScene).instantiate()
 	get_tree().root.add_child(map)
+	# Own flat floor: the map's terrain is authored content that may change or
+	# be missing, and this check is about the AI, not the level.
+	var floor := StaticBody3D.new()
+	var shape := CollisionShape3D.new()
+	shape.shape = BoxShape3D.new()
+	(shape.shape as BoxShape3D).size = Vector3(500, 1, 500)
+	floor.add_child(shape)
+	map.add_child(floor)
+	floor.global_position = Vector3(0, -0.5, 0)
 	await get_tree().process_frame
 	# Park the local player far outside every bot's perception range.
 	var player := map.get_node("CharacterBody3D") as BasePlayer
