@@ -23,7 +23,7 @@ const GRID_SHADER_PATH := "res://assets/shaders/blueprint_grid.gdshader"
 const AttachmentCatalog = preload("res://classes/ui/weapon_mod/attachment_catalog.gd")
 const WeaponPreviewScript = preload("res://classes/ui/weapon_mod/weapon_preview.gd")
 const CalloutLayerScript = preload("res://classes/ui/weapon_mod/weapon_callout_layer.gd")
-const MOD_CONFIG = preload("res://assets/config/ui/weapon_mod_config.tres")
+const MOD_CONFIG_PATH := "res://assets/config/ui/weapon_mod_config.tres"
 
 # 配色沿用设置页
 const COL_BACKDROP := Color(0.0, 0.0, 0.0, 0.68)
@@ -47,7 +47,7 @@ signal closed
 var _player
 var _open := false
 var _theme: Theme
-var _config: WeaponModConfig = MOD_CONFIG
+var _config: WeaponModConfig
 var _background_blur_layer: CanvasLayer
 
 var _preview: WeaponPreview
@@ -138,6 +138,9 @@ func close() -> void:
 
 func _ready() -> void:
 	layer = 22
+	_config = load(MOD_CONFIG_PATH) as WeaponModConfig
+	if not _config:
+		_config = WeaponModConfig.new()
 	_theme = Theme.new()
 	if ResourceLoader.exists(FONT_PATH):
 		_theme.default_font = load(FONT_PATH)
