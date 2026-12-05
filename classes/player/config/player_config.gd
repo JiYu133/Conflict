@@ -11,6 +11,16 @@ extends Resource
 ## 运动系统参数（速度、物理、姿态、蹲下等）
 @export var movement_config: MovementConfig
 
+@export_group("探头")
+## 左右各自的最大侧倾角。
+@export_range(0.0, 60.0, 0.5, "suffix:°") var lean_max_angle_degrees: float = 25.0
+## 超过此时长后，按键开始连续调角。
+@export_range(0.01, 1.0, 0.01, "suffix:s") var lean_hold_threshold: float = 0.18
+## 长按时目标角度每秒变化的幅度。
+@export_range(1.0, 180.0, 1.0, "suffix:°/s") var lean_hold_speed_degrees: float = 36.0
+## 探出、回正和离墙恢复的缓动响应，值越大越快。
+@export_range(1.0, 80.0, 0.5) var lean_angular_response: float = 32.0
+
 # 模型配置 ─────────────────────────────────────────────────
 @export_group("模型")
 ## 玩家 3D 模型场景

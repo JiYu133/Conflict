@@ -65,7 +65,6 @@ var _player
 var _debug_api: DebugAPI
 var _open := false
 var _transitioning := false
-var _previous_mouse_mode := Input.MOUSE_MODE_CAPTURED
 var _history: Array[String] = []
 var _history_index := -1
 var _completion_items: Array[String] = []
@@ -110,15 +109,14 @@ func open() -> void:
 	if _open or _transitioning:
 		return
 	_close_other_overlays()
-	_previous_mouse_mode = Input.get_mouse_mode()
 	_open = true
 	visible = true
 	if _player:
 		_player.acquire_control_lock(BasePlayer.CONTROL_LOCK_CONSOLE)
+		_player.request_mouse_mode(BasePlayer.CONTROL_LOCK_CONSOLE, Input.MOUSE_MODE_VISIBLE, 130)
 		if _player.weapon_manager:
 			_player.weapon_manager.release_trigger()
 			_player.weapon_manager.set_aiming(false)
-	Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
 	_history_index = -1
 	_input_line.clear()
 	_hide_completion()
@@ -136,8 +134,7 @@ func close() -> void:
 
 
 func _exit_tree() -> void:
-	if _player:
-		_player.release_control_lock(BasePlayer.CONTROL_LOCK_CONSOLE)
+	_release_console_control()
 
 
 func _input(event: InputEvent) -> void:
@@ -355,7 +352,6 @@ func _run_freecam(args: Array[String]) -> Dictionary:
 	if not _player.free_camera_controller:
 		return _error_result("当前系统不可用：自由相机未初始化。")
 	_player.free_camera_controller.toggle()
-	Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
 	return _ok_result("自由相机：%s。" % ("已开启" if _player.free_camera_controller.is_active() else "已关闭"))
 
 
@@ -364,7 +360,6 @@ func _run_revive(args: Array[String]) -> Dictionary:
 		return _error_result("参数数量错误：revive 不接受参数。")
 	if not _player.is_alive:
 		var revive_result := _debug_api.revive(_player)
-		Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
 		return _api_result(revive_result, "玩家已复活。")
 	return _ok_result("玩家当前已经存活。")
 
@@ -1302,8 +1297,6 @@ func _api_result(result: Dictionary, success_message: String = "") -> Dictionary
 func _close_other_overlays() -> void:
 	if not _player:
 		return
-	if _player.free_camera_controller:
-		_player.free_camera_controller.force_exit()
 	if _player.weapon_mod_menu and _player.weapon_mod_menu.is_open():
 		_player.weapon_mod_menu.close()
 	if _player.settings_menu and _player.settings_menu.is_open():
@@ -1461,9 +1454,13 @@ func _finish_close() -> void:
 	_transitioning = false
 	visible = false
 	_panel.modulate.a = 1.0
-	if _player:
+	_release_console_control()
+
+
+func _release_console_control() -> void:
+	if is_instance_valid(_player) and _player.has_control_lock(BasePlayer.CONTROL_LOCK_CONSOLE):
+		_player.release_mouse_mode(BasePlayer.CONTROL_LOCK_CONSOLE)
 		_player.release_control_lock(BasePlayer.CONTROL_LOCK_CONSOLE)
-	Input.set_mouse_mode(_previous_mouse_mode)
 
 
 func _stop_transition() -> void:

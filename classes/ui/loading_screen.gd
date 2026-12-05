@@ -3,75 +3,80 @@ extends Control
 
 ## 可复用的场景加载展示组件。加载线程由宿主控制，本组件只负责反馈。
 
-@onready var map_title: Label = $LoadingContent/ContentLayout/InfoColumn/MapTitle
-@onready var map_image: TextureRect = $LoadingContent/ContentLayout/ImageColumn/MapImage
-@onready var image_slot_hint: Label = $LoadingContent/ContentLayout/ImageColumn/MapImage/ImageSlotHint
-@onready var history: Label = $LoadingContent/ContentLayout/InfoColumn/History
-@onready var tip: Label = $LoadingContent/ContentLayout/InfoColumn/Tip
-@onready var status: Label = $LoadingContent/ContentLayout/InfoColumn/Status
-@onready var progress: ProgressBar = $LoadingContent/ContentLayout/InfoColumn/Progress
-@onready var actions: HBoxContainer = $LoadingContent/ContentLayout/InfoColumn/Actions
-@onready var deploy_button: Button = $LoadingContent/ContentLayout/InfoColumn/Actions/DeployButton
+enum Phase { INACTIVE, LOADING, REVEALING, READY, FAILED, DEPLOYING }
+
+@onready var briefing: Control = $LoadingContent
+@onready var map_image: TextureRect = $LoadingContent/ImagePanel/MapImage
+@onready var image_slot_hint: Label = map_image.get_node("ImageSlotHint")
+@onready var info_column: VBoxContainer = $LoadingContent/InfoPanel/Inset/InfoColumn
+@onready var briefing_scroll: ScrollContainer = info_column.get_node("BriefingScroll")
+@onready var briefing_copy: VBoxContainer = briefing_scroll.get_node("Briefing")
+@onready var actions: Control = info_column.get_node("Footer")
+@onready var load_progress: Control = actions.get_node("LoadProgress")
+@onready var status: Label = load_progress.get_node("Status")
+@onready var progress: ProgressBar = load_progress.get_node("Progress")
+@onready var deploy_button: Button = actions.get_node("DeployButton")
 @onready var deployment_overlay: Control = $DeploymentOverlay
 @onready var deployment_background: TextureRect = $DeploymentOverlay/Background
 @onready var deployment_countdown: Label = $DeploymentOverlay/Countdown
 @onready var deployment_fade: ColorRect = $DeploymentFade
-@onready var loading_content: Control = $LoadingContent
 
 signal deploy_requested
 signal deployment_started
 
-var _tips: Array[String] = []
-var _tip_index := 0
-var _tip_elapsed := 0.0
 var _status_elapsed := 0.0
-var _deploying := false
+var _phase := Phase.INACTIVE
+var _phase_tween: Tween
 
 @export var default_map_image: Texture2D
 
 func _ready() -> void:
 	deploy_button.pressed.connect(_begin_deployment)
-	actions.visible = false
-	map_image.texture = default_map_image
-	_refresh_image_placeholder()
-	deployment_overlay.visible = false
-	loading_content.visible = true
-	deployment_fade.color.a = 0.0
+	set_process(false)
 
-func show_loading() -> void:
-	_deploying = false
-	deployment_overlay.visible = false
-	loading_content.visible = true
-	loading_content.modulate.a = 0.0
-	deployment_fade.color.a = 0.0
-	progress.visible = true
-	progress.modulate.a = 1.0
-	actions.visible = false
-	actions.modulate.a = 0.0
-	set_status("正在前往区域...")
-	_fade_control(loading_content, 1.0, 0.45)
+func show_loading(briefing_path: String) -> void:
+	if _phase == Phase.DEPLOYING:
+		return
+	_reset_fade()
+	_phase = Phase.LOADING
+	_apply_briefing(briefing_path, null)
+	_show_status("正在前往区域...", true)
+	progress.value = 0.0
+	set_process(true)
 
-func show_ready() -> void:
+func show_ready(briefing_path: String, image: Texture2D) -> void:
+	if _phase != Phase.LOADING:
+		return
+	_phase = Phase.REVEALING
 	progress.value = 100.0
-	var tween := create_tween()
-	tween.set_parallel()
-	tween.tween_property(progress, "modulate:a", 0.0, 0.28)
-	actions.visible = true
-	tween.tween_property(actions, "modulate:a", 1.0, 0.42).set_delay(0.16)
-	tween.chain().tween_callback(func(): progress.visible = false)
-	set_status("准备部署")
+	set_process(false)
+	_phase_tween = create_tween()
+	_tween_content_alpha(0.0, 0.22)
+	_phase_tween.tween_callback(_show_map_briefing.bind(briefing_path, image))
+	_tween_content_alpha(1.0, 0.42)
+	_phase_tween.tween_callback(_enable_deployment)
+
+func _show_map_briefing(path: String, image: Texture2D) -> void:
+	_apply_briefing(path, image if image else default_map_image)
+	load_progress.hide()
+	deploy_button.show()
+
+func _enable_deployment() -> void:
+	_phase = Phase.READY
+	deploy_button.disabled = false
 	deploy_button.grab_focus()
 
 func _begin_deployment() -> void:
-	if _deploying:
+	if _phase != Phase.READY:
 		return
-	_deploying = true
+	_phase = Phase.DEPLOYING
 	deploy_button.disabled = true
 	deployment_background.texture = map_image.texture
-	loading_content.visible = false
-	deployment_overlay.visible = true
-	deployment_started.emit()
+	deployment_countdown.text = "00:05:000"
 	deployment_fade.color.a = 1.0
+	briefing.hide()
+	deployment_overlay.show()
+	deployment_started.emit()
 	await _fade_deployment_screen(0.0, 0.55)
 	var start_usec := Time.get_ticks_usec()
 	const COUNTDOWN_USEC := 5_000_000
@@ -95,53 +100,57 @@ func _fade_deployment_screen(target_alpha: float, duration: float) -> void:
 	tween.tween_property(deployment_fade, "color:a", target_alpha, duration)
 	await tween.finished
 
-func _fade_control(control: Control, target_alpha: float, duration: float) -> void:
-	var tween := create_tween()
-	tween.tween_property(control, "modulate:a", target_alpha, duration)
+func _tween_content_alpha(target_alpha: float, duration: float) -> void:
+	_phase_tween.tween_property(map_image, "modulate:a", target_alpha, duration)
+	_phase_tween.parallel().tween_property(briefing_scroll, "modulate:a", target_alpha, duration)
+	_phase_tween.parallel().tween_property(actions, "modulate:a", target_alpha, duration)
 
-func configure_map(title: String, history_text: String, tips: Array, image: Texture2D = null) -> void:
-	map_title.text = title
-	history.text = history_text
-	map_image.texture = image if image else default_map_image
-	_refresh_image_placeholder()
-	_tips.clear()
-	for item in tips:
-		_tips.append(String(item))
-	_tip_index = 0
-	_tip_elapsed = 0.0
-	_refresh_tip()
+func _reset_fade() -> void:
+	if _phase_tween:
+		_phase_tween.kill()
+		_phase_tween = null
+	map_image.modulate.a = 1.0
+	briefing_scroll.modulate.a = 1.0
+	actions.modulate.a = 1.0
 
-func set_status(message: String) -> void:
+func _apply_briefing(path: String, image: Texture2D) -> void:
+	map_image.texture = image
+	image_slot_hint.visible = image == null
+	briefing_scroll.scroll_vertical = 0
+	var file := FileAccess.open(path, FileAccess.READ)
+	if file == null:
+		push_warning("Unable to read battle briefing: " + path)
+	for child in briefing_copy.get_children():
+		var label := child as Label
+		label.text = file.get_line().strip_edges() if file else ""
+		label.visible = not label.text.is_empty()
+
+func _show_status(message: String, show_progress: bool) -> void:
+	deploy_button.release_focus()
+	deploy_button.disabled = true
+	deploy_button.hide()
 	status.text = message
 	_status_elapsed = 0.0
+	progress.visible = show_progress
+	load_progress.show()
 
 func set_progress(value: float) -> void:
-	progress.value = clampf(value, 0.0, 100.0)
+	if _phase == Phase.LOADING:
+		progress.value = clampf(value, 0.0, 100.0)
 
 func show_error(message: String) -> void:
-	set_status(message)
-	progress.value = 0.0
+	if _phase == Phase.DEPLOYING:
+		return
+	_reset_fade()
+	_phase = Phase.FAILED
+	set_process(false)
+	_show_status(message, false)
 
 func _process(delta: float) -> void:
-	# 轮播提示和状态省略号让异步加载期间始终有活跃反馈。
-	_tip_elapsed += delta
 	_status_elapsed += delta
-	if _tips.size() > 1 and _tip_elapsed >= 4.0:
-		_tip_elapsed = 0.0
-		_tip_index = (_tip_index + 1) % _tips.size()
-		_refresh_tip()
 	if _status_elapsed >= 0.45 and status.text.ends_with("..."):
 		_status_elapsed = 0.0
 		status.text = status.text.trim_suffix("...")
 	elif _status_elapsed >= 0.45 and status.text != "" and not status.text.ends_with("..."):
 		_status_elapsed = 0.0
 		status.text += "."
-
-func _refresh_tip() -> void:
-	if _tips.is_empty():
-		tip.text = ""
-	else:
-		tip.text = "TIP  /  " + _tips[_tip_index]
-
-func _refresh_image_placeholder() -> void:
-	image_slot_hint.visible = map_image.texture == null

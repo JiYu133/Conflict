@@ -60,15 +60,22 @@ func _run() -> void:
 		is_equal_approx(player.camera_controller.get_ads_blend(), 0.15625),
 		"ADS uses smoothstep easing instead of a linear visual blend"
 	)
-	player.camera_controller._update_ads(weapon.get_effective_ads_time())
+	var aim_config := player.player_config.aim_config
+	var base_ads_time := weapon.get_effective_ads_time()
+	var raise_time := base_ads_time / aim_config.raise_speed
+	var lower_time := base_ads_time / aim_config.lower_speed
+	player.camera_controller._update_ads(raise_time * 0.5)
+	_check(is_equal_approx(player.camera_controller.get_ads_progress(), 0.75),
+		"ADS-in scales the weapon transition by the configured raise speed")
+	player.camera_controller._update_ads(raise_time * 0.25)
 	_check(player.camera_controller.get_ads_progress() > 0.99, "camera completes ADS transition")
 	manager.set_aiming(false)
-	player.camera_controller._update_ads(weapon.get_effective_ads_time() * 0.25)
+	player.camera_controller._update_ads(lower_time * 0.25)
 	_check(is_equal_approx(player.camera_controller.get_ads_progress(), 0.75)
 		and is_equal_approx(player.camera_controller.get_ads_blend(), 0.84375),
 		"ADS-out uses the same deterministic smoothstep timing")
 	manager.set_aiming(true)
-	player.camera_controller._update_ads(weapon.get_effective_ads_time())
+	player.camera_controller._update_ads(raise_time)
 	await _frames(160)
 	var active_camera := player.camera_controller.get_active_camera()
 	_check(anchor.global_position.distance_to(active_camera.global_position) < 0.02,

@@ -21,7 +21,8 @@ func setup(
 	skeleton: Skeleton3D,
 	player: BasePlayer,
 	camera_controller: PlayerCameraController,
-	config: SpineAimConfig = null
+	config: SpineAimConfig = null,
+	post_aim_pose: Callable = Callable()
 ) -> void:
 	_player = player
 	_camera_controller = camera_controller
@@ -43,6 +44,7 @@ func setup(
 	_modifier.name = "SpineAimModifier"
 	_skeleton.add_child(_modifier)
 	_modifier.setup(_player, _config)
+	_modifier.post_aim_pose = post_aim_pose
 
 	if _modifier.get_valid_bone_count() == 0:
 		_logger.warn("SpineAim", "未找到配置中的脊柱骨骼，脊柱视角旋转已禁用")
@@ -118,6 +120,7 @@ class SpineAimModifier extends SkeletonModifier3D:
 	var free_yaw_radians: float = 0.0
 	var head_target_world_position: Vector3 = Vector3.ZERO
 	var head_target_valid: bool = false
+	var post_aim_pose: Callable
 
 	var _player: BasePlayer
 	var _bone_indices: Array[int] = []
@@ -200,6 +203,8 @@ class SpineAimModifier extends SkeletonModifier3D:
 				Quaternion(skeleton_up, free_yaw_radians * _free_look_bone_weights[i]) * Quaternion(skeleton_right, free_pitch_radians * _free_look_bone_weights[i])
 			)
 		_align_head_to_muzzle_target(skeleton)
+		if post_aim_pose.is_valid():
+			post_aim_pose.call(skeleton, _apply_global_rotation)
 
 
 	func _calibrate_head_view_basis(skeleton: Skeleton3D) -> void:

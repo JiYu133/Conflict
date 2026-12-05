@@ -137,6 +137,7 @@ var _ads_transition_time: float = 0.25
 var _hip_fov: float = 90.0
 var _ads_fov: float = 60.0
 var _ads_center_offset: Vector3 = Vector3.ZERO
+var _lean_angle := 0.0
 var _ads_anchor: Node3D = null
 
 
@@ -590,14 +591,11 @@ func _process(delta: float) -> void:
 	)
 
 	# 3. 局部空间转全局——玩家旋转正确携带，鼠标转头不触发弹簧。
-	# The roll animation may rotate the head bone through arbitrary imported
-	# axes. Keep the first-person view driven by look input and add only a small
-	# cosmetic bank, otherwise the camera can reverse or point at the ground.
 	_active_camera.global_position = _player.global_transform * filtered_local
 	_active_camera.global_rotation = Vector3(
 		get_vertical_angle() + _pain_pitch + _recoil_pitch_spring.position,
 		get_view_yaw() + _recoil_yaw_spring.position,
-		_pain_roll
+		_pain_roll - _lean_angle
 	)
 
 	_update_ads(delta)
@@ -623,6 +621,32 @@ func _get_head_local_position() -> Vector3:
 	elif is_instance_valid(_player):
 		return Vector3(0, _eye_height, 0)
 	return Vector3.ZERO
+
+
+func get_eye_position_for_head_pose(head_pose: Transform3D) -> Vector3:
+	if is_instance_valid(_eye_anchor) and is_instance_valid(_bone_attachment):
+		return head_pose * _bone_attachment.to_local(_eye_anchor.global_position)
+	return head_pose.origin + _player.global_basis * _camera_config.head_offset
+
+
+func apply_lean_pose(angle: float, wall_limited: bool = false, eye_world_position: Vector3 = Vector3.ZERO) -> void:
+	if not wall_limited and is_equal_approx(_lean_angle, angle):
+		return
+	_lean_angle = angle
+	if not is_instance_valid(_active_camera) or not _head_spring_enabled:
+		return
+	_active_camera.global_rotation.z = _pain_roll - _lean_angle
+	if wall_limited:
+		# The camera spring can still point to the previous leaned position.
+		# Snap it to the collision-checked eye while near the obstacle.
+		var local_eye := _player.to_local(eye_world_position)
+		_spring_x.position = local_eye.x
+		_spring_y.position = local_eye.y
+		_spring_z.position = local_eye.z
+		_spring_x.velocity = 0.0
+		_spring_y.velocity = 0.0
+		_spring_z.velocity = 0.0
+		_active_camera.global_position = eye_world_position
 
 
 ## 响应姿态变化，更新摄像机眼部目标高度

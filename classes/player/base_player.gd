@@ -87,6 +87,7 @@ var movement_controller: PlayerMovementController
 var collision_controller: PlayerCollisionController
 var ik_rig: IKRig
 var spine_aim_controller: SpineAimController
+var lean_controller: PlayerLeanController
 var weapon_manager: WeaponManager
 var weapon_feedback: PlayerWeaponFeedback
 var weapon_drop_system: WeaponDropSystem
@@ -147,6 +148,12 @@ func _ready() -> void:
 			model_manager.load_model(player_config)
 	elif is_ai_player:
 		_mark_ai_runtime_ready()
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_FOCUS_OUT and lean_controller:
+		lean_controller.reset()
+		camera_controller.apply_lean_pose(0.0)
 
 
 func begin_deferred_model_load() -> void:
@@ -217,6 +224,8 @@ func _create_core_subsystems() -> void:
 	collision_controller = _create_subsystem(PlayerCollisionController.new(), "CollisionController")
 	ik_rig = _create_subsystem(IKRig.new(), "IKRig") as IKRig
 	spine_aim_controller = _create_subsystem(SpineAimController.new(), "SpineAimController")
+	if not is_ai_player:
+		lean_controller = PlayerLeanController.new(player_config)
 	weapon_manager = _create_subsystem(WeaponManager.new(), "WeaponManager")
 	weapon_presentation_controller = _create_subsystem(WeaponPresentationController.new(), "WeaponPresentationController") as WeaponPresentationController
 	aim_breathing_controller = _create_subsystem(AimBreathingController.new(), "AimBreathingController") as AimBreathingController
@@ -501,12 +510,27 @@ func _activate_animation_and_controllers() -> void:
 		model_manager.animation_tree.active = true
 	animation_controller.initialize(self, movement_controller, model_manager, player_config)
 	turn_controller.initialize(self, camera_controller, movement_controller, animation_controller, player_config.movement_config if player_config else null)
+	var spine_config := player_config.spine_aim_config if player_config else null
+	var post_aim_pose := Callable()
+	if lean_controller and is_instance_valid(model_manager.skeleton):
+		if not spine_config:
+			spine_config = SpineAimConfig.new()
+		var ik_config := player_config.ik_config if player_config else null
+		lean_controller.bind(model_manager.skeleton, self, spine_config, ik_config if ik_config else IKRigConfig.new())
+		camera_controller.apply_lean_pose(0.0)
+		post_aim_pose = _apply_lean_pose
 	spine_aim_controller.setup(
 		model_manager.skeleton,
 		self,
 		camera_controller,
-		player_config.spine_aim_config if player_config else null
+		spine_config,
+		post_aim_pose
 	)
+
+
+func _apply_lean_pose(skeleton: Skeleton3D, rotate_bone: Callable) -> void:
+	lean_controller.apply_pose(skeleton, self, camera_controller.get_eye_position_for_head_pose, rotate_bone)
+	camera_controller.apply_lean_pose(lean_controller.applied_angle, lean_controller.wall_limited, lean_controller.eye_world_position)
 
 
 ## 力系统在骨骼就绪后接管姿态叠加，并成为布娃娃的力提供者。
@@ -649,6 +673,11 @@ func _process(delta: float) -> void:
 			collision_controller.set_envelope_sampling_enabled(true)
 	var procedural_animation_active := is_alive and not is_ragdolled
 	var prone := stance_controller and (stance_controller.is_prone() or stance_controller.is_prone_transitioning())
+	if lean_controller:
+		var can_lean := _can_lean()
+		if not can_lean and not is_zero_approx(lean_controller.applied_angle):
+			camera_controller.apply_lean_pose(0.0)
+		lean_controller.update(delta, can_lean)
 	if prone:
 		_sync_prone_mesh_floor_offset()
 	# Prone clips own the spine and lower body, but the left hand must continue
@@ -679,6 +708,8 @@ func _input(event: InputEvent) -> void:
 	# 任一界面（暂停 / 设置 / 改装 / 控制台 / 径向菜单）打开时，本地玩家让出全部输入。
 	if _is_ui_capturing_input():
 		return
+	if lean_controller and _can_lean():
+		lean_controller.handle_input(event)
 	_handle_gameplay_input(event)
 	if not OS.is_debug_build():
 		return
@@ -695,6 +726,12 @@ func _is_ui_capturing_input() -> bool:
 			or (weapon_mod_menu and weapon_mod_menu.is_open()) \
 			or (console_system and console_system.is_open()) \
 			or (radial_menu_service and radial_menu_service.is_open())
+
+
+func _can_lean() -> bool:
+	return not is_ai_player and is_alive and controllable and not is_ragdolled \
+		and not _is_ui_capturing_input() and not stance_controller.is_prone() \
+		and not stance_controller.is_prone_transitioning() and not movement_controller.is_sprinting()
 
 
 ## 正式玩法输入：瞄准 / 换弹 / 开火 / 排障。
@@ -727,10 +764,6 @@ func _handle_gameplay_input(event: InputEvent) -> void:
 
 
 func _handle_debug_action_input(event: InputEvent) -> void:
-	# 自由视角切换（可在设置菜单重绑定，默认 F）
-	if event.is_action_pressed("toggle_free_cam"):
-		if free_camera_controller:
-			free_camera_controller.toggle()
 	# 调试复活（默认 G）：与 R 分开，把 R 留给正式换弹
 	if event.is_action_pressed("debug_revive"):
 		if not is_alive:

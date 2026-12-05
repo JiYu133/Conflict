@@ -1,0 +1,18 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://classes/ui/startup_controller.gd" id="1_controller"]
+[ext_resource type="PackedScene" path="res://assets/title/startup_overlay.tscn" id="2_overlay"]
+
+[node name="StartupScreen" type="Control"]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+script = ExtResource("1_controller")
+
+[node name="OverlayLayer" type="CanvasLayer" parent="."]
+layer = 200
+
+[node name="StartupOverlay" parent="OverlayLayer" instance=ExtResource("2_overlay")]

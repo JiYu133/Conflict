@@ -175,8 +175,8 @@ func _enter() -> void:
 	_free_cam = Camera3D.new()
 	_free_cam.name = "FreeCam"
 	if current_cam:
-		_free_cam.global_transform = current_cam.global_transform
-		# pitch 直接从摄像机全局旋转 X 读（PlayerCameraController 保持 Z=0）
+		_free_cam.transform = _player.global_transform.affine_inverse() * current_cam.global_transform
+		# pitch 直接从摄像机全局旋转 X 读。
 		# yaw 从玩家自身 rotation.y 读，与 PlayerCameraController 写法一致，
 		# 避免挂载点偏移污染全局旋转 Y
 		_pitch = current_cam.global_rotation.x
@@ -186,7 +186,7 @@ func _enter() -> void:
 	_player.add_child(_free_cam)
 	_free_cam.current = true
 	_crosshair_canvas.visible = true
-	_logger.info("FreeCam", "自由视角已启用，WASD/QE 移动，Shift 加速，左键/T/Y/U 射击，F 退出")
+	_logger.info("FreeCam", "自由视角已启用，WASD/QE 移动，Shift 加速，左键/T/Y/U 射击，输入 freecam 退出")
 
 
 func _exit() -> void:

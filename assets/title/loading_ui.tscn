@@ -2,20 +2,48 @@
 
 [ext_resource type="Script" uid="uid://bkj3rrp4owfbl" path="res://classes/ui/loading_screen.gd" id="1_loading"]
 [ext_resource type="FontFile" uid="uid://0n3bwgyunwgh" path="res://assets/fonts/ConflictCJKUI.ttf" id="2_o1nf5"]
+[ext_resource type="FontFile" uid="uid://dp1n07l84ujrg" path="res://assets/fonts/BattleBriefing.ttf" id="3_briefing"]
 
-[sub_resource type="StyleBoxFlat" id="DeploymentPanelStyle"]
-content_margin_left = 34.0
-content_margin_top = 28.0
-content_margin_right = 34.0
-content_margin_bottom = 28.0
-bg_color = Color(0.04, 0.012, 0.018, 0.78)
-border_width_left = 2
-border_width_top = 2
-border_width_right = 2
-border_width_bottom = 2
-border_color = Color(0.95, 0.08, 0.06, 0.95)
-shadow_color = Color(0.95, 0.02, 0.01, 0.72)
-shadow_size = 18
+[sub_resource type="Shader" id="Grayscale"]
+code = "shader_type canvas_item;
+
+void fragment() {
+	float luminance = dot(COLOR.rgb, vec3(0.2126, 0.7152, 0.0722));
+	COLOR.rgb = vec3(luminance);
+}
+"
+
+[sub_resource type="ShaderMaterial" id="GrayscaleMaterial"]
+shader = SubResource("Grayscale")
+
+[sub_resource type="StyleBoxFlat" id="Panel"]
+bg_color = Color(0.106, 0.106, 0.106, 1)
+
+[sub_resource type="StyleBoxFlat" id="Track"]
+bg_color = Color(0.28, 0.28, 0.28, 1)
+
+[sub_resource type="StyleBoxFlat" id="Fill"]
+bg_color = Color(0.86, 0.86, 0.86, 1)
+
+[sub_resource type="StyleBoxFlat" id="Button"]
+bg_color = Color(1, 1, 1, 1)
+
+[sub_resource type="StyleBoxFlat" id="Pressed"]
+bg_color = Color(0.72, 0.72, 0.72, 1)
+
+[sub_resource type="StyleBoxFlat" id="Hover"]
+bg_color = Color(0.86, 0.86, 0.86, 1)
+
+[sub_resource type="StyleBoxFlat" id="Disabled"]
+bg_color = Color(0.33, 0.33, 0.33, 1)
+
+[sub_resource type="StyleBoxFlat" id="Focus"]
+draw_center = false
+border_width_left = 3
+border_width_top = 3
+border_width_right = 3
+border_width_bottom = 3
+border_color = Color(0.18, 0.18, 0.18, 1)
 
 [node name="LoadingLayer" type="Control" unique_id=1448196556]
 visible = false
@@ -36,114 +64,174 @@ anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
 mouse_filter = 2
-color = Color(0.008, 0.012, 0.02, 0.94)
+color = Color(0.067, 0.067, 0.067, 1)
 
-[node name="Accent" type="ColorRect" parent="." unique_id=596503238]
-layout_mode = 1
-anchors_preset = 10
-anchor_right = 1.0
-offset_bottom = 2.0
-grow_horizontal = 2
-mouse_filter = 2
-color = Color(0.85, 0.72, 0.2, 0.75)
-
-[node name="LoadingContent" type="VBoxContainer" parent="." unique_id=1952798400]
+[node name="LoadingContent" type="HBoxContainer" parent="." unique_id=1166906887]
 layout_mode = 1
 anchors_preset = 15
 anchor_right = 1.0
 anchor_bottom = 1.0
-offset_left = 140.0
-offset_top = 96.0
-offset_right = -140.0
-offset_bottom = -96.0
+offset_left = 28.0
+offset_top = 28.0
+offset_right = -28.0
+offset_bottom = -28.0
 grow_horizontal = 2
 grow_vertical = 2
-theme_override_constants/separation = 18
+mouse_filter = 2
+theme_override_constants/separation = 12
 
-[node name="ContentLayout" type="HBoxContainer" parent="LoadingContent" unique_id=727130101]
-layout_mode = 2
-size_flags_vertical = 3
-theme_override_constants/separation = 42
-
-[node name="ImageColumn" type="VBoxContainer" parent="LoadingContent/ContentLayout" unique_id=170120084]
+[node name="ImagePanel" type="ColorRect" parent="LoadingContent" unique_id=710635103]
 layout_mode = 2
 size_flags_horizontal = 3
-size_flags_vertical = 3
+size_flags_stretch_ratio = 1.22
+mouse_filter = 2
+color = Color(0.085, 0.085, 0.085, 1)
 
-[node name="MapImage" type="TextureRect" parent="LoadingContent/ContentLayout/ImageColumn" unique_id=1507685637]
-texture_filter = 1
-layout_mode = 2
-size_flags_vertical = 3
+[node name="MapImage" type="TextureRect" parent="LoadingContent/ImagePanel" unique_id=1784367182]
+material = SubResource("GrayscaleMaterial")
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
 mouse_filter = 2
 expand_mode = 1
 stretch_mode = 5
 
-[node name="ImageSlotHint" type="Label" parent="LoadingContent/ContentLayout/ImageColumn/MapImage" unique_id=724223267]
+[node name="ImageSlotHint" type="Label" parent="LoadingContent/ImagePanel/MapImage" unique_id=463471356]
 layout_mode = 1
 anchors_preset = 15
 anchor_right = 1.0
 anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
-theme_override_colors/font_color = Color(0.55, 0.58, 0.63, 0.55)
-theme_override_font_sizes/font_size = 16
-text = "MAP IMAGE
-IMAGE SLOT"
+theme_override_colors/font_color = Color(0.62, 0.62, 0.62, 1)
+theme_override_fonts/font = ExtResource("3_briefing")
+theme_override_font_sizes/font_size = 15
+text = "历史影像待补"
 horizontal_alignment = 1
 vertical_alignment = 1
 
-[node name="InfoColumn" type="VBoxContainer" parent="LoadingContent/ContentLayout" unique_id=1714685147]
-custom_minimum_size = Vector2(360, 0)
+[node name="InfoPanel" type="PanelContainer" parent="LoadingContent" unique_id=1993402525]
+custom_minimum_size = Vector2(332, 0)
 layout_mode = 2
 size_flags_horizontal = 3
+mouse_filter = 2
+theme_override_styles/panel = SubResource("Panel")
+
+[node name="Inset" type="MarginContainer" parent="LoadingContent/InfoPanel" unique_id=913889712]
+layout_mode = 2
+mouse_filter = 2
+theme_override_constants/margin_left = 24
+theme_override_constants/margin_top = 24
+theme_override_constants/margin_right = 24
+theme_override_constants/margin_bottom = 24
+
+[node name="InfoColumn" type="VBoxContainer" parent="LoadingContent/InfoPanel/Inset" unique_id=87169806]
+layout_mode = 2
+mouse_filter = 2
+theme_override_constants/separation = 12
+
+[node name="BriefingScroll" type="ScrollContainer" parent="LoadingContent/InfoPanel/Inset/InfoColumn" unique_id=1580792847]
+layout_mode = 2
 size_flags_vertical = 3
-theme_override_constants/separation = 14
+horizontal_scroll_mode = 0
 
-[node name="Title" type="Label" parent="LoadingContent/ContentLayout/InfoColumn" unique_id=2143951646]
+[node name="Briefing" type="VBoxContainer" parent="LoadingContent/InfoPanel/Inset/InfoColumn/BriefingScroll" unique_id=1895256826]
 layout_mode = 2
-theme_override_colors/font_color = Color(0.85, 0.72, 0.2, 1)
-theme_override_font_sizes/font_size = 22
-text = "CONFLICT"
+size_flags_horizontal = 3
+mouse_filter = 2
+theme_override_constants/separation = 12
 
-[node name="MapTitle" type="Label" parent="LoadingContent/ContentLayout/InfoColumn" unique_id=832564524]
+[node name="BattleTitle" type="Label" parent="LoadingContent/InfoPanel/Inset/InfoColumn/BriefingScroll/Briefing" unique_id=611047605]
 layout_mode = 2
-theme_override_colors/font_color = Color(0.92, 0.93, 0.95, 1)
-theme_override_font_sizes/font_size = 25
-text = "测试区域  /  北线设施"
+theme_override_colors/font_color = Color(0.96, 0.96, 0.96, 1)
+theme_override_fonts/font = ExtResource("3_briefing")
+theme_override_font_sizes/font_size = 30
+autowrap_mode = 3
 
-[node name="History" type="Label" parent="LoadingContent/ContentLayout/InfoColumn" unique_id=1747735966]
-custom_minimum_size = Vector2(0, 120)
+[node name="BattleDates" type="Label" parent="LoadingContent/InfoPanel/Inset/InfoColumn/BriefingScroll/Briefing" unique_id=819743805]
 layout_mode = 2
-theme_override_colors/font_color = Color(0.72, 0.75, 0.8, 1)
-theme_override_font_sizes/font_size = 17
-text = "地图历史介绍"
-autowrap_mode = 2
+theme_override_colors/font_color = Color(0.68, 0.68, 0.68, 1)
+theme_override_fonts/font = ExtResource("3_briefing")
+theme_override_font_sizes/font_size = 15
+autowrap_mode = 3
 
-[node name="Tip" type="Label" parent="LoadingContent/ContentLayout/InfoColumn" unique_id=1170457135]
-custom_minimum_size = Vector2(0, 50)
+[node name="BattleSummary" type="Label" parent="LoadingContent/InfoPanel/Inset/InfoColumn/BriefingScroll/Briefing" unique_id=1715156903]
 layout_mode = 2
-theme_override_colors/font_color = Color(0.85, 0.72, 0.2, 1)
+theme_override_colors/font_color = Color(0.88, 0.88, 0.88, 1)
+theme_override_fonts/font = ExtResource("3_briefing")
 theme_override_font_sizes/font_size = 16
-text = "TIP  /  提示"
-autowrap_mode = 2
+autowrap_mode = 3
 
-[node name="Status" type="Label" parent="LoadingContent/ContentLayout/InfoColumn" unique_id=308864908]
+[node name="WarBackground" type="Label" parent="LoadingContent/InfoPanel/Inset/InfoColumn/BriefingScroll/Briefing" unique_id=1716090872]
 layout_mode = 2
+theme_override_colors/font_color = Color(0.76, 0.76, 0.76, 1)
+theme_override_fonts/font = ExtResource("3_briefing")
 theme_override_font_sizes/font_size = 16
-text = "正在准备测试区域"
+autowrap_mode = 3
 
-[node name="Progress" type="ProgressBar" parent="LoadingContent/ContentLayout/InfoColumn" unique_id=566276946]
-custom_minimum_size = Vector2(0, 3)
+[node name="Separator" type="ColorRect" parent="LoadingContent/InfoPanel/Inset/InfoColumn" unique_id=2481284]
+custom_minimum_size = Vector2(0, 1)
 layout_mode = 2
+mouse_filter = 2
+color = Color(0.3, 0.3, 0.3, 1)
+
+[node name="Footer" type="Control" parent="LoadingContent/InfoPanel/Inset/InfoColumn" unique_id=1581449077]
+custom_minimum_size = Vector2(0, 44)
+layout_mode = 2
+mouse_filter = 2
+
+[node name="LoadProgress" type="VBoxContainer" parent="LoadingContent/InfoPanel/Inset/InfoColumn/Footer" unique_id=952787012]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+theme_override_constants/separation = 8
+alignment = 1
+
+[node name="Status" type="Label" parent="LoadingContent/InfoPanel/Inset/InfoColumn/Footer/LoadProgress" unique_id=69258559]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.83, 0.83, 0.83, 1)
+theme_override_fonts/font = ExtResource("3_briefing")
+theme_override_font_sizes/font_size = 15
+autowrap_mode = 3
+
+[node name="Progress" type="ProgressBar" parent="LoadingContent/InfoPanel/Inset/InfoColumn/Footer/LoadProgress" unique_id=872044289]
+custom_minimum_size = Vector2(0, 4)
+layout_mode = 2
+mouse_filter = 2
+theme_override_styles/background = SubResource("Track")
+theme_override_styles/fill = SubResource("Fill")
+step = 0.0
 show_percentage = false
 
-[node name="Actions" type="HBoxContainer" parent="LoadingContent/ContentLayout/InfoColumn" unique_id=1212755846]
-layout_mode = 2
-theme_override_constants/separation = 20
-
-[node name="DeployButton" type="Button" parent="LoadingContent/ContentLayout/InfoColumn/Actions" unique_id=1254586887]
-custom_minimum_size = Vector2(120, 42)
-layout_mode = 2
+[node name="DeployButton" type="Button" parent="LoadingContent/InfoPanel/Inset/InfoColumn/Footer" unique_id=201046711]
+visible = false
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+theme_override_colors/font_color = Color(0.09, 0.09, 0.09, 1)
+theme_override_colors/font_focus_color = Color(0.09, 0.09, 0.09, 1)
+theme_override_colors/font_pressed_color = Color(0.09, 0.09, 0.09, 1)
+theme_override_colors/font_hover_color = Color(0.09, 0.09, 0.09, 1)
+theme_override_colors/font_hover_pressed_color = Color(0.09, 0.09, 0.09, 1)
+theme_override_colors/font_disabled_color = Color(0.78, 0.78, 0.78, 1)
+theme_override_fonts/font = ExtResource("3_briefing")
+theme_override_font_sizes/font_size = 16
+theme_override_styles/normal = SubResource("Button")
+theme_override_styles/pressed = SubResource("Pressed")
+theme_override_styles/hover = SubResource("Hover")
+theme_override_styles/disabled = SubResource("Disabled")
+theme_override_styles/focus = SubResource("Focus")
+disabled = true
 text = "部署"
 
 [node name="DeploymentOverlay" type="Control" parent="." unique_id=1272781051]
@@ -157,8 +245,7 @@ grow_vertical = 2
 mouse_filter = 2
 
 [node name="Background" type="TextureRect" parent="DeploymentOverlay" unique_id=801243726]
-modulate = Color(0.18, 0.18, 0.18, 1)
-texture_filter = 1
+material = SubResource("GrayscaleMaterial")
 layout_mode = 1
 anchors_preset = 15
 anchor_right = 1.0
@@ -177,24 +264,7 @@ anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
 mouse_filter = 2
-color = Color(0.01, 0.005, 0.008, 0.68)
-
-[node name="DeploymentPanel" type="Panel" parent="DeploymentOverlay" unique_id=759608953]
-visible = false
-layout_mode = 1
-anchors_preset = 8
-anchor_left = 0.5
-anchor_top = 0.5
-anchor_right = 0.5
-anchor_bottom = 0.5
-offset_left = -67.0
-offset_top = 23.0
-offset_right = 233.0
-offset_bottom = 203.0
-grow_horizontal = 2
-grow_vertical = 2
-scale = Vector2(0.48000002, 0.2400006)
-theme_override_styles/panel = SubResource("DeploymentPanelStyle")
+color = Color(0.045, 0.045, 0.045, 0.84)
 
 [node name="Title" type="Label" parent="DeploymentOverlay" unique_id=2065476292]
 layout_mode = 1
@@ -203,9 +273,9 @@ anchor_left = 0.5
 anchor_top = 0.5
 anchor_right = 0.5
 anchor_bottom = 0.5
-offset_left = -104.0
+offset_left = -120.0
 offset_top = 28.0
-offset_right = 136.0
+offset_right = 120.0
 offset_bottom = 72.0
 grow_horizontal = 2
 grow_vertical = 2

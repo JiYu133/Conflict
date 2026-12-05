@@ -1,6 +1,6 @@
-[gd_resource type="Resource" script_class="IKRigConfig" format=3]
+[gd_resource type="Resource" script_class="IKRigConfig" format=3 uid="uid://uqo60j0l4k87"]
 
-[ext_resource type="Script" path="res://classes/player/ik/ik_rig_config.gd" id="1_ikrig"]
+[ext_resource type="Script" uid="uid://b6x5mpf7t035h" path="res://classes/player/ik/ik_rig_config.gd" id="1_ikrig"]
 
 [resource]
 script = ExtResource("1_ikrig")

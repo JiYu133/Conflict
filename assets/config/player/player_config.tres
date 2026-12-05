@@ -7,17 +7,27 @@
 [ext_resource type="Resource" uid="uid://juhdg5d5h5ju" path="res://assets/config/player/camera_config_default.tres" id="5_camcfg"]
 [ext_resource type="Resource" uid="uid://dw84v6n2k5p1x" path="res://assets/config/player/ragdoll_config_default.tres" id="6_ragdoll"]
 [ext_resource type="Resource" uid="uid://jcso1f73fqqi" path="res://assets/config/medic/health_config_default.tres" id="7_healthcfg"]
-[ext_resource type="Resource" path="res://assets/config/player/ik_rig_config_default.tres" id="8_ikrig"]
+[ext_resource type="Resource" uid="uid://uqo60j0l4k87" path="res://assets/config/player/ik_rig_config_default.tres" id="8_ikrig"]
 [ext_resource type="Resource" uid="uid://0vt73yplssq8" path="res://assets/config/player/movement_config_default.tres" id="9_movcfg"]
-[ext_resource type="Resource" path="res://assets/config/medic/blood_effect_config_default.tres" id="10_bloodfx"]
-[ext_resource type="Resource" path="res://assets/config/player/spine_aim_config_default.tres" id="11_spine"]
+[ext_resource type="Resource" uid="uid://cq7ccmysjtoe4" path="res://assets/config/medic/blood_effect_config_default.tres" id="10_bloodfx"]
+[ext_resource type="Resource" uid="uid://dajgluoo4sy1f" path="res://assets/config/player/spine_aim_config_default.tres" id="11_spine"]
 [ext_resource type="Resource" uid="uid://c1fx0rcem1ld8" path="res://assets/config/player/force_config_default.tres" id="12_force"]
+[ext_resource type="Resource" uid="uid://d36s35ui66nmt" path="res://assets/config/player/aim_config_default.tres" id="13_aim"]
+[ext_resource type="Script" uid="uid://vpccxvdior7v" path="res://classes/player/config/stamina_config.gd" id="13_t0cxy"]
 
-[ext_resource type="Resource" path="res://assets/config/player/aim_config_default.tres" id="13_aim"]
+[sub_resource type="Resource" id="Resource_brjvt"]
+script = ExtResource("13_t0cxy")
+sprint_cost_per_sec = 15.0
+jump_cost = 10.0
+metadata/_custom_type_script = "uid://vpccxvdior7v"
 
 [resource]
 script = ExtResource("1_vyh63")
 movement_config = ExtResource("9_movcfg")
+lean_max_angle_degrees = 20.0
+lean_hold_threshold = 0.09999999999999999
+lean_hold_speed_degrees = 40.0
+lean_angular_response = 15.0
 model_scene = ExtResource("3_f37k6")
 model_config = ExtResource("1_6gouf")
 camera_config = ExtResource("5_camcfg")
@@ -31,3 +41,4 @@ spine_aim_config = ExtResource("11_spine")
 starting_weapon = ExtResource("4_f37k6")
 health_config = ExtResource("7_healthcfg")
 blood_effect_config = ExtResource("10_bloodfx")
+stamina_config = SubResource("Resource_brjvt")

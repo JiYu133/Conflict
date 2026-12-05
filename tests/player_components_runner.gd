@@ -14,6 +14,7 @@ func _run() -> void:
 	add_child(map)
 	await _frames(120)
 	var player := map.get_node("CharacterBody3D") as BasePlayer
+	await _test_lean(player, map)
 	_check(player.ui_layer != null and player.weapon_feedback != null, "player components are assembled")
 	for ui in [player.settings_menu, player.pause_menu, player.weapon_mod_menu, player.console_system]:
 		_check(ui.get_parent() == player.ui_layer, "UI layer owns the menus")
@@ -26,7 +27,7 @@ func _run() -> void:
 	add_child(map)
 	await _test_fire_mode_input(player)
 	_test_weapon_feedback(player)
-	_test_console_commands(player)
+	await _test_console_commands(player)
 	await _test_menu_input(player)
 
 	var bot := BasePlayer.new()
@@ -57,6 +58,99 @@ func _run() -> void:
 		"scene unload removes callbacks to freed player components")
 	print(JSON.stringify({"status": "passed" if failures == 0 else "failed", "failed": failures}))
 	get_tree().quit(0 if failures == 0 else 1)
+
+
+func _test_lean(player: BasePlayer, map: Node3D) -> void:
+	var lean := player.lean_controller
+	var max_angle := deg_to_rad(player.player_config.lean_max_angle_degrees)
+	var settle_time := 14.0 / player.player_config.lean_angular_response
+	var camera := player.camera_controller.get_active_camera()
+	var head: BoneAttachment3D = player.camera_controller.get("_bone_attachment")
+	player.movement_controller.set_physics_process(false)
+	player.model_manager.animation_tree.active = false
+	var neutral_head := head.global_position
+
+	_send_key(KEY_E, true)
+	_send_key(KEY_E, false)
+	await _frames(3)
+	var initial_angle := lean.applied_angle
+	await _frames(3)
+	var mid_angle := lean.applied_angle
+	await _frames(3)
+	var later_angle := lean.applied_angle
+	_check(initial_angle > 0.0 and initial_angle < mid_angle and mid_angle < later_angle
+		and later_angle - mid_angle < mid_angle - initial_angle,
+		"a tap eases toward the lean target over multiple frames")
+	await get_tree().create_timer(settle_time).timeout
+	_check(is_equal_approx(lean.applied_angle, max_angle),
+		"E taps to the configured right angle (%s/%s, wall limited: %s)" % [lean.applied_angle, max_angle, lean.wall_limited])
+	_check(absf(rad_to_deg(camera.global_rotation.z + lean.applied_angle)) < 0.2,
+		"camera banks by the same angle as the spine")
+	_send_key(KEY_Q, true)
+	_send_key(KEY_Q, false)
+	await _frames(3)
+	_check(lean.applied_angle > 0.0 and lean.applied_angle < max_angle,
+		"return to neutral also eases over multiple frames")
+	await get_tree().create_timer(settle_time).timeout
+	_check(is_zero_approx(lean.applied_angle), "a tap on either side returns a lean to neutral (%s)" % lean.applied_angle)
+
+	_send_key(KEY_Q, true)
+	await get_tree().create_timer(0.45).timeout
+	_send_key(KEY_Q, false)
+	await get_tree().create_timer(settle_time).timeout
+	var held_angle := lean.applied_angle
+	_check(rad_to_deg(held_angle) < -5.0 and rad_to_deg(held_angle) > -20.0,
+		"Q hold increases the lean gradually and keeps a partial angle on release")
+	await _frames(6)
+	_check(is_equal_approx(lean.applied_angle, held_angle),
+		"lean remains at the released angle (%s/%s)" % [lean.applied_angle, held_angle])
+	_send_key(KEY_Q, true)
+	_send_key(KEY_Q, false)
+	await get_tree().create_timer(settle_time).timeout
+
+	_send_key(KEY_E, true)
+	_send_key(KEY_E, false)
+	await get_tree().create_timer(settle_time).timeout
+	var free_head := head.global_position
+	var eye_before_wall := camera.global_position
+	var right := player.global_basis.x.normalized()
+	_check((free_head - neutral_head).dot(right) > 0.10, "lean moves the actual head")
+	var wall := StaticBody3D.new()
+	wall.collision_layer = PhysicsLayers.WORLD
+	var wall_box := BoxShape3D.new()
+	wall_box.size = Vector3(0.10, 0.36, 0.75)
+	var wall_shape := CollisionShape3D.new()
+	wall_shape.shape = wall_box
+	wall.add_child(wall_shape)
+	map.add_child(wall)
+	wall.global_basis = player.global_basis.orthonormalized()
+	wall.global_position = neutral_head + right * 0.235
+	await get_tree().create_timer(0.25).timeout
+	var near_side := wall.global_position - right * wall_box.size.x * 0.5
+	var limited_head := head.global_position
+	_check(lean.wall_limited and absf(rad_to_deg(lean.applied_angle)) < 18.0,
+		"a wall limits a previously full lean")
+	_check((near_side - limited_head).dot(right) >= 0.136 and
+		(eye_before_wall - camera.global_position).dot(right) > 0.05 and
+		(near_side - camera.global_position).dot(right) >= 0.096,
+		"head and first-person camera pull back from the wall")
+	_check(absf(rad_to_deg(camera.global_rotation.z + lean.applied_angle)) < 0.2,
+		"camera keeps the wall-limited body angle")
+	wall.queue_free()
+	await get_tree().create_timer(settle_time).timeout
+	_check(is_equal_approx(lean.applied_angle, max_angle),
+		"lean resumes when wall clearance opens (%s/%s, wall limited: %s)" % [lean.applied_angle, max_angle, lean.wall_limited])
+	lean.reset()
+	player.model_manager.animation_tree.active = true
+	player.movement_controller.set_physics_process(true)
+
+
+func _send_key(code: Key, pressed: bool) -> void:
+	var event := InputEventKey.new()
+	event.physical_keycode = code
+	event.pressed = pressed
+	Input.parse_input_event(event)
+	Input.flush_buffered_events()
 
 
 func _test_weapon_feedback(player: BasePlayer) -> void:
@@ -100,6 +194,33 @@ func _test_console_commands(player: BasePlayer) -> void:
 	var result := console._run_command("set_aiming", ["1"])
 	_check(result.get("ok", false) and player.weapon_manager.is_aiming, "command table reaches the gameplay interface")
 	console._run_command("set_aiming", ["0"])
+	_check(not InputMap.has_action(&"toggle_free_cam"), "free camera is absent from the key bindings")
+	if OS.is_debug_build():
+		_send_key(KEY_F, true)
+		_send_key(KEY_F, false)
+		_check(not player.free_camera_controller.is_active(), "F does not open the free camera")
+		console.open()
+		await _frames(30)
+		var original := player.camera_controller.get_active_camera()
+		_check(console._run_command("freecam", []).get("ok", false), "freecam opens from the console")
+		var free_camera := get_viewport().get_camera_3d()
+		_check(player.free_camera_controller.is_active() and free_camera != original
+			and free_camera.global_position.is_equal_approx(original.global_position),
+			"freecam transfers the active view at the player camera position")
+		console.close()
+		await _frames(30)
+		_check(player.has_control_lock(BasePlayer.CONTROL_LOCK_FREE_CAMERA), "closing the console leaves freecam active")
+		_send_key(KEY_F, true)
+		_send_key(KEY_F, false)
+		_check(player.free_camera_controller.is_active(), "F does not exit the free camera")
+		console.open()
+		await _frames(30)
+		_check(player.free_camera_controller.is_active(), "reopening the console leaves freecam active")
+		_check(console._run_command("freecam", []).get("ok", false), "freecam closes from the console")
+		console.close()
+		await _frames(30)
+		_check(not player.free_camera_controller.is_active() and player.controllable
+			and get_viewport().get_camera_3d() == original, "freecam restores the player view and controls")
 
 
 func _test_fire_mode_input(player: BasePlayer) -> void:

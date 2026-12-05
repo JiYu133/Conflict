@@ -4,33 +4,27 @@ const SETTINGS_SERVICE_SCRIPT := preload("res://classes/services/settings_servic
 const SETTINGS_MENU_SCRIPT := preload("res://classes/ui/settings/settings_menu.gd")
 const CREDITS_SCENE := preload("res://assets/credits.tscn")
 const GAME_SCENE := "res://assets/map/TestMap.tscn"
-const MAP_LOADING_IMAGE_PATH := "res://assets/map/previews/test_map_preview.png"
-const DEPLOYMENT_CONTROL_LOCK := "title_deployment"
-const MAP_LOADING_INFO := {
-	"title": "测试区域  /  北线设施",
-	"history": "北线设施曾是边境运输网络的中转节点。冲突升级后，原有秩序迅速瓦解，留下被临时改造的防御工事与无人值守的通道。",
-	"tips": [
-		"保持移动，暴露在开阔地带会增加交战风险。",
-		"按 V 可切换武器的射击模式。",
-		"按 R 重新装填，换弹前确认掩体位置。",
-		"尽量避免正面对抗，尝试使用点射压制敌人。",
-	]
-}
+const BATTLE_IMAGE := preload("res://assets/map/previews/avdiivka_history.jpg")
+const BATTLE_BRIEFING_PATH := "res://assets/map/briefings/avdiivka.txt"
+const LOADING_BRIEFINGS := [
+	"res://assets/map/briefings/bakhmut.txt",
+	"res://assets/map/briefings/mariupol.txt",
+	BATTLE_BRIEFING_PATH,
+]
+
+var defer_activation := false
 
 @onready var menu_root: Control = $UI/MenuRoot
-@onready var title_backdrop: TitleBackdropController = $Backdrop
 @onready var menu: VBoxContainer = $UI/MenuRoot/Content
 @onready var fade: ColorRect = $UI/Fade
 @onready var status: Label = $UI/MenuRoot/Content/Status
 @onready var transition_animation: AnimationPlayer = $UI/TransitionAnimation
-@onready var loading_layer: Control = $UI/LoadingLayer
 @onready var loading_screen: LoadingScreen = $UI/LoadingLayer
 @onready var menu_music: AudioStreamPlayer = $UI/MenuMusic
 
 var _settings_service: Node
 var _settings_menu: Node
 var _credits: Node
-var _prepared_game_scene: Node
 var _transitioning := false
 var _credits_close_pending := false
 var _menu_music_filter: AudioEffectLowPassFilter
@@ -47,19 +41,28 @@ func _ready() -> void:
 	$UI/MenuRoot/Content/ContinueButton.disabled = true
 	$UI/MenuRoot/Content/ContinueButton.tooltip_text = "暂无存档"
 	$UI/MenuRoot/Content/ContinueButton.focus_mode = Control.FOCUS_NONE
-	$UI/MenuRoot/Content/StartButton.grab_focus()
 	$UI/MenuRoot/Content/StartButton.pressed.connect(_start_game)
 	$UI/MenuRoot/Content/SettingsButton.pressed.connect(_open_settings)
 	$UI/MenuRoot/Content/CreditsButton.pressed.connect(_open_credits)
 	$UI/MenuRoot/Content/QuitButton.pressed.connect(_quit_game)
-	loading_screen.deploy_requested.connect(_on_loading_deploy)
 	loading_screen.deployment_started.connect(_on_deployment_started)
-	menu_root.modulate.a = 0.0
-	var menu_tween := create_tween()
-	menu_tween.tween_property(menu_root, "modulate:a", 1.0, 0.65)
+	if not defer_activation:
+		activate_initial_menu()
+		menu_root.modulate.a = 0.0
+		var menu_tween := create_tween()
+		menu_tween.tween_property(menu_root, "modulate:a", 1.0, 0.65)
+
+
+func activate_initial_menu() -> void:
+	if menu_music.playing:
+		return
+	defer_activation = false
+	$UI/MenuRoot/Content/StartButton.grab_focus()
+	menu_music.play()
+	_set_music_phase("title", 1.15)
 
 func _open_settings() -> void:
-	if _settings_menu:
+	if defer_activation or _settings_menu:
 		return
 	_settings_menu = SETTINGS_MENU_SCRIPT.new()
 	_settings_menu.title_mode = true
@@ -77,7 +80,7 @@ func _on_settings_closed() -> void:
 	$UI/MenuRoot/Content/SettingsButton.grab_focus()
 
 func _open_credits() -> void:
-	if _credits or _transitioning:
+	if defer_activation or _credits or _transitioning:
 		return
 	_transitioning = true
 	menu_root.visible = false
@@ -88,7 +91,6 @@ func _open_credits() -> void:
 	_credits.return_requested.connect(_on_credits_closed)
 	transition_animation.play("cinematic_black_out")
 	await transition_animation.animation_finished
-	title_backdrop.play_credits_orbit()
 	_transitioning = false
 	if _credits_close_pending:
 		_credits_close_pending = false
@@ -104,7 +106,6 @@ func _on_credits_closed() -> void:
 	if _credits:
 		_credits.queue_free()
 		_credits = null
-	title_backdrop.play_default_drift()
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	menu_root.visible = true
 	$UI/MenuRoot/Content/CreditsButton.grab_focus()
@@ -113,26 +114,14 @@ func _on_credits_closed() -> void:
 	_transitioning = false
 
 func _start_game() -> void:
-	if _transitioning:
+	if defer_activation or _transitioning:
 		return
 	_transitioning = true
 	menu_root.visible = false
-	loading_layer.visible = true
+	loading_screen.show()
 	_set_music_phase("loading", 0.45)
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
-	var map_loading_image := ResourceLoader.load(MAP_LOADING_IMAGE_PATH) as Texture2D
-	loading_screen.configure_map(
-		MAP_LOADING_INFO["title"],
-		MAP_LOADING_INFO["history"],
-		MAP_LOADING_INFO["tips"],
-		map_loading_image
-	)
-	loading_screen.show_loading()
-	loading_screen.set_progress(0.0)
-	transition_animation.play("cinematic_black_in")
-	await transition_animation.animation_finished
-	transition_animation.play("cinematic_black_out")
-	await transition_animation.animation_finished
+	loading_screen.show_loading(LOADING_BRIEFINGS.pick_random())
 	var request_error := ResourceLoader.load_threaded_request(GAME_SCENE, "PackedScene")
 	if request_error != OK:
 		loading_screen.show_error("场景加载失败 (%d)" % request_error)
@@ -145,38 +134,30 @@ func _start_game() -> void:
 		match load_status:
 			ResourceLoader.THREAD_LOAD_LOADED:
 				var packed_scene := ResourceLoader.load_threaded_get(GAME_SCENE) as PackedScene
-				if packed_scene:
-					_prepared_game_scene = packed_scene.instantiate()
-					_prepared_game_scene.process_mode = Node.PROCESS_MODE_INHERIT
-					if _prepared_game_scene is Node3D:
-						(_prepared_game_scene as Node3D).visible = false
-					get_tree().root.add_child(_prepared_game_scene)
-					_prepared_game_scene.process_mode = Node.PROCESS_MODE_DISABLED
-					_hold_prepared_player()
-					await get_tree().process_frame
-					await get_tree().process_frame
-					loading_screen.show_ready()
-					await loading_screen.deploy_requested
-					_release_prepared_player()
-					_prepared_game_scene.process_mode = Node.PROCESS_MODE_INHERIT
-					_prepared_game_scene.call("arm_deployment_activation")
-					if _prepared_game_scene is Node3D:
-						(_prepared_game_scene as Node3D).visible = true
-					_prepared_game_scene.get_parent().remove_child(_prepared_game_scene)
-					get_tree().change_scene_to_node(_prepared_game_scene)
-				else:
+				var map_node := packed_scene.instantiate() if packed_scene else null
+				var prepared_map := map_node as TestMapEntry
+				if not prepared_map:
+					if map_node:
+						map_node.free()
 					loading_screen.show_error("场景资源无效")
 					_transitioning = false
+					return
+				prepared_map.hide()
+				get_tree().root.add_child(prepared_map)
+				prepared_map.hold_for_deployment()
+				await get_tree().process_frame
+				await get_tree().process_frame
+				loading_screen.show_ready(BATTLE_BRIEFING_PATH, BATTLE_IMAGE)
+				await loading_screen.deploy_requested
+				get_tree().root.remove_child(prepared_map)
+				prepared_map.arm_deployment_activation()
+				get_tree().change_scene_to_node(prepared_map)
 				return
 			ResourceLoader.THREAD_LOAD_FAILED, ResourceLoader.THREAD_LOAD_INVALID_RESOURCE:
 				loading_screen.show_error("场景加载失败")
 				_transitioning = false
 				return
 		await get_tree().process_frame
-
-func _on_loading_deploy() -> void:
-	# The loading coroutine owns the prepared scene and performs the switch.
-	return
 
 func _setup_menu_music() -> void:
 	var bus_index := AudioServer.get_bus_index("MenuMusic")
@@ -195,8 +176,6 @@ func _setup_menu_music() -> void:
 	_menu_music_filter.cutoff_hz = 18000.0
 	if not menu_music.finished.is_connected(_on_menu_music_finished):
 		menu_music.finished.connect(_on_menu_music_finished)
-	menu_music.play()
-	_set_music_phase("title", 1.15)
 
 func _on_menu_music_finished() -> void:
 	if is_instance_valid(menu_music):
@@ -239,20 +218,6 @@ func _loading_music_cutoff() -> float:
 	var muffle := clampf(float(_settings_service.get_value("audio/loading_muffle", 0.70)), 0.0, 1.0)
 	return lerpf(18000.0, 900.0, muffle)
 
-func _hold_prepared_player() -> void:
-	var player := _prepared_game_scene.find_child("CharacterBody3D", true, false) as BasePlayer
-	if not player:
-		return
-	player.acquire_control_lock(DEPLOYMENT_CONTROL_LOCK)
-	player.request_mouse_mode(DEPLOYMENT_CONTROL_LOCK, Input.MOUSE_MODE_VISIBLE, 200)
-	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
-
-func _release_prepared_player() -> void:
-	var player := _prepared_game_scene.find_child("CharacterBody3D", true, false) as BasePlayer
-	if not player:
-		return
-	player.release_control_lock(DEPLOYMENT_CONTROL_LOCK)
-	player.release_mouse_mode(DEPLOYMENT_CONTROL_LOCK)
-
 func _quit_game() -> void:
-	get_tree().quit()
+	if not defer_activation:
+		get_tree().quit()
