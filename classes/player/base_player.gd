@@ -63,13 +63,10 @@ const CONTROL_LOCK_UNCONSCIOUS := "unconscious"
 const CONTROL_LOCK_SETTINGS := "settings_menu"
 const MOUSE_OWNER_CAMERA := "player_camera"
 const CONTROL_LOCK_CONSOLE := "console"
-const CONTROL_LOCK_RADIAL_MENU := "radial_menu"
 const CONTROL_LOCK_MEDICAL := "medical_treatment"
 
 var control_state: PlayerControlState
 var _controllable_fallback: bool = true
-
-
 
 
 # 子系统引用
@@ -123,8 +120,6 @@ var _ai_test_fire_override: int = -1 # -1=AI control, 0=forced release, 1=forced
 signal died
 signal revived
 signal ai_runtime_ready
-@warning_ignore("unused_signal")
-signal faction_changed(new_faction: Faction)
 
 # 玩家阵营枚举
 
@@ -939,24 +934,6 @@ func go_unconscious(
 	_logger.info("Player", get_parent().name + " fell unconscious")
 
 
-func regain_consciousness() -> void:
-	if not is_alive or controllable:
-		return
-	var pos := global_position
-	ragdoll_system.disable()
-	global_position = pos
-	is_ragdolled = false
-	release_control_lock(CONTROL_LOCK_UNCONSCIOUS)
-	if not is_ai_player:
-		set_controllable(true)
-	if not is_ai_player:
-		camera_controller.enable_camera()
-	_set_collision_enabled(true)
-	if screen_effects:
-		screen_effects.clear_death_blur()
-	_logger.info("Player", get_parent().name + " regained consciousness")
-
-
 func die(
 	death_type: PlayerRagdollSystem.DeathType = PlayerRagdollSystem.DeathType.GENERIC,
 	impact_direction: Vector3 = Vector3.ZERO,
@@ -1102,18 +1079,6 @@ func stop_ai_player_test_motion() -> bool:
 	movement_controller.clear_test_motion()
 	return true
 
-func is_bot_test_motion_active() -> bool:
-	return is_ai_player and movement_controller and movement_controller.is_test_motion_active()
-
-
-## Runtime AI movement bridge. This is separate from the console-only test
-## motion bridge, while still using the normal CharacterBody3D movement path.
-func set_ai_motion(world_velocity: Vector3) -> bool:
-	if not is_ai_player or not movement_controller or not is_alive:
-		return false
-	movement_controller.set_ai_motion_velocity(world_velocity)
-	return true
-
 
 ## Runtime AI virtual input. Movement is calculated by the same locomotion
 ## path used by the player, including stance, stamina, injury and acceleration.
@@ -1242,11 +1207,6 @@ func release_mouse_mode(owner: String) -> void:
 
 
 # Mod热重载
-func reload_model() -> void:
-	if player_config and player_config.model_scene:
-		model_manager.load_model(
-			player_config
-		)
 		
 
 # 切换所有 CollisionShape3D 子节点的启用状态

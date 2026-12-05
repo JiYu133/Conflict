@@ -104,10 +104,6 @@ func get_profile(context: StringName) -> AIProfile:
 	return default_profile
 
 
-func get_state_name() -> String:
-	return activity
-
-
 func _load_config(config: AIConfig) -> void:
 	ai_config = config
 	default_profile = config.get_profile("calm") if config else null

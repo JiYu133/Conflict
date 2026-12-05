@@ -78,13 +78,6 @@ extends Resource
 @export_range(0.0, 1.0, 0.01) var recoil_max_bone_angle_rad: float = 0.16
 
 
-## 按衰减曲线返回某个层级距离处的传播权重。
-func propagation_weight(depth: int) -> float:
-	if depth < 0 or depth > max_propagation_depth:
-		return 0.0
-	return pow(clampf(decay_per_level, 0.0, 1.0), float(depth))
-
-
 ## 按冲量推导归一化力强度；非法输入返回 0。
 func normalized_magnitude(impulse_ns: float) -> float:
 	if not is_finite(impulse_ns) or impulse_ns <= 0.0:

@@ -72,11 +72,6 @@ func begin_treatment(treatment: int) -> bool:
 		active_target.health_system.notify_treatment_started(active_target, treatment)
 	return true
 
-func cancel_treatment() -> void:
-	_interrupt(&"cancelled")
-
-func get_inventory(treatment: int) -> int:
-	return int(inventory.get(treatment, 0))
 
 static func can_treat_self(treatment: int) -> bool:
 	return treatment != MedicalEnums.TreatmentType.WOUND_PACKING

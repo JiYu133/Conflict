@@ -68,10 +68,6 @@ func register_actor(actor: Object, faction: int) -> bool:
 			health_system.connect("medically_died", health_callable)
 	return true
 
-func unregister_actor(actor: Object) -> void:
-	for index in range(_actors.size() - 1, -1, -1):
-		if _actors[index].actor == actor:
-			_actors.remove_at(index)
 
 func get_match_state() -> int:
 	return state

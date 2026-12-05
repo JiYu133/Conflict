@@ -25,7 +25,6 @@
 |------|------|---------|
 | `died` | 无 | `is_alive` 从 `true` 变为 `false` 时 |
 | `revived` | 无 | `is_alive` 从 `false` 变为 `true` 时 |
-| `faction_changed` | `new_faction: Faction` | 阵营变更时（枚举值已定义，信号声明存在，当前未见主动 emit） |
 
 ## 公开属性（Properties）
 
@@ -59,9 +58,6 @@
 ### `set_controllable(enabled: bool) -> void`
 设置 `controllable` 标志并记录日志。切换为 `false` 时会立即调用 `movement_controller.clear_locomotion_state()`，结束冲刺/奔跑并清除步态、Shift 长按和起步爆发等瞬时移动状态，避免菜单或自由视角接管后恢复出旧输入。
 
-### `reload_model() -> void`
-热重载模型，重新调用 `model_manager.load_model()`，供 Mod 运行时使用。
-
 ## 依赖关系
 
 - **依赖：** `PlayerConfig`、`PlayerModelManager`、`PlayerCameraController`、`PlayerRagdollSystem`、`PlayerMovementController`、`IKRig`、`WeaponManager`、`PlayerAnimationController`、`WeaponObstructionDetector`、`GlobalLogger`
@@ -69,6 +65,5 @@
 
 ## 注意事项
 
-- `faction_changed` 信号已声明但代码中暂无主动 emit，外部若依赖该信号需自行调用或扩展 setter。
 - 模型加载前骨骼和武器挂点可能尚未就绪，组件应通过注入的状态提供者处理这种情况。
 - `_on_model_loaded()` 中会将模型从 `ModelManager` 下移到 `BasePlayer` 自身下，以确保变换跟随玩家根节点。

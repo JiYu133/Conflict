@@ -2,7 +2,6 @@ class_name WeaponManager
 extends Node
 
 signal weapon_changed(new_weapon: BaseWeapon)
-signal weapon_fired(weapon: BaseWeapon)
 signal aiming_changed(aiming: bool)
 
 ## 配件装备/卸载后由此信号通知 UI 更新
@@ -312,39 +311,6 @@ func detach_attachment(slot_name: String) -> BaseAttachment:
 	if not current_weapon:
 		return null
 	return current_weapon.detach_attachment(slot_name)
-
-
-## 查询当前武器所有槽位状态，供改装 UI 渲染列表
-## 每项 Dictionary: { slot_name, slot_type, allowed_attachment_types, is_occupied, attachment_name, attachment_config }
-func get_attachment_slots() -> Array[Dictionary]:
-	var result: Array[Dictionary] = []
-	if not current_weapon or not current_weapon.attachment_manager:
-		return result
-	var am := current_weapon.attachment_manager
-	for slot_name in am.get_slot_names():
-		var slot: AttachmentSlot = am.get_slot(slot_name)
-		if not slot:
-			continue
-		result.append({
-			"slot_name": slot_name,
-			"slot_type": slot.slot_type,
-			"allowed_attachment_types": slot.allowed_attachment_types,
-			"is_occupied": slot.is_occupied,
-			"attachment_name": slot.current_attachment.config.attachment_name if slot.is_occupied else "",
-			"attachment_config": slot.current_attachment.config if slot.is_occupied else null,
-		})
-	return result
-
-
-## 返回当前场景中已注册槽位的类型列表；槽位来源是 AttachmentSlot Marker3D，不再读 WeaponConfig。
-func get_supported_slot_types() -> Array[AttachmentSlot.SlotType]:
-	var result: Array[AttachmentSlot.SlotType] = []
-	if not current_weapon or not current_weapon.attachment_manager:
-		return result
-	for slot in current_weapon.attachment_manager.get_slots():
-		if not result.has(slot.slot_type):
-			result.append(slot.slot_type)
-	return result
 
 
 ## 调整指定槽位配件的导轨位置（供改装 UI 滑动条调用）

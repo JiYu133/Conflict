@@ -268,17 +268,6 @@ func get_effective_pain_level() -> float:
 		pain *= 1.0 - _config.morphine_pain_reduction
 	return clampf(pain - vitals.adrenaline_level * _config.adrenaline_pain_tolerance, 0.0, 1.0)
 
-func revive_from_unconscious() -> bool:
-	if _is_dead or current_state != MedicalEnums.HealthState.UNCONSCIOUS or not vitals:
-		return false
-	if vitals.perfusion < _config.revive_min_perfusion or vitals.oxygenation < _config.revive_min_oxygenation:
-		return false
-	current_state = MedicalEnums.HealthState.CRITICAL if vitals.get_blood_pct() <= _config.critical_blood_threshold_pct else MedicalEnums.HealthState.INJURED
-	vitals.consciousness_level = maxf(vitals.consciousness_level, _config.revive_min_oxygenation)
-	_player.regain_consciousness()
-	state_changed.emit(current_state)
-	consciousness_changed.emit(vitals.consciousness_level)
-	return true
 
 ## 为新一局出生重置医疗状态。不是救助或治疗 API。
 func reset_for_spawn() -> void:
@@ -338,23 +327,6 @@ func get_collision_envelope() -> AABB:
 		maximum = maximum.max(center)
 		has_center = true
 	return AABB(minimum, maximum - minimum) if has_center else AABB()
-
-
-func get_visual_body_bounds() -> AABB:
-	if not _player:
-		return AABB()
-	var merged := AABB()
-	var has_bounds := false
-	var player_inverse := _player.global_transform.affine_inverse()
-	for hitbox in _hitboxes:
-		if not is_instance_valid(hitbox):
-			continue
-		var bounds := hitbox.get_bounds_in_space(player_inverse)
-		if bounds.size == Vector3.ZERO:
-			continue
-		merged = merged.merge(bounds) if has_bounds else bounds
-		has_bounds = true
-	return merged if has_bounds else AABB()
 
 
 ## Resolves a presentation-safe snapshot of the most important external bleed.
@@ -481,11 +453,6 @@ func get_reload_speed_multiplier() -> float:
 	if not _player or not _player.stamina_system:
 		return 1.0
 	return _player.stamina_system.get_reload_speed_multiplier()
-
-
-## 当前疼痛等级（0.0–1.0）
-func get_pain_level() -> float:
-	return vitals.pain_level if vitals else 0.0
 
 
 ## 腿骨折或体力配置禁止时禁止跳跃

@@ -20,7 +20,6 @@ var extraction_position: Vector3 = Vector3.ZERO
 var retreat_order: bool = false
 var retreat_reason: String = ""
 var rally_position: Vector3 = Vector3.ZERO
-var cover_request: Dictionary = {}
 var event_log: Array[Dictionary] = []
 var squad_command: SquadCommand = SquadCommand.NONE
 var command_source: BasePlayer
@@ -35,15 +34,6 @@ func publish_enemy_spotted(source: BasePlayer, target: BasePlayer, position: Vec
 	enemy_timestamp = now
 	enemy_confidence = clampf(confidence, 0.0, 1.0)
 	_publish("enemy_spotted", {"source": source, "target": target, "position": position, "timestamp": now, "confidence": enemy_confidence})
-
-
-func publish_under_fire(source: BasePlayer, position: Vector3, priority: int = 50, now: float = 0.0) -> void:
-	_publish("under_fire", {"source": source, "position": position, "timestamp": now, "priority": priority})
-
-
-func publish_need_cover(source: BasePlayer, position: Vector3, priority: int = 60, now: float = 0.0) -> void:
-	cover_request = {"source": source, "position": position, "timestamp": now, "priority": priority}
-	_publish("need_cover", cover_request)
 
 
 func publish_objective_status(state: int, now: float = 0.0) -> void:
@@ -63,12 +53,6 @@ func issue_command(command: SquadCommand, source: BasePlayer, position: Vector3,
 		"timestamp": now,
 		"priority": 80,
 	})
-
-
-func clear_command() -> void:
-	squad_command = SquadCommand.NONE
-	command_source = null
-	command_position = Vector3.ZERO
 
 
 static func command_name(command: SquadCommand) -> String:
@@ -96,11 +80,6 @@ func issue_retreat(reason: String, rally: Vector3, source: BasePlayer = null, no
 	retreat_reason = reason
 	rally_position = rally
 	_publish("retreat_order", {"source": source, "reason": reason, "rally": rally, "timestamp": now, "priority": 100})
-
-
-func clear_retreat() -> void:
-	retreat_order = false
-	retreat_reason = ""
 
 
 func _publish(kind: String, payload: Dictionary) -> void:

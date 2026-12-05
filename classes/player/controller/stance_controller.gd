@@ -155,14 +155,6 @@ func is_prone_transitioning() -> bool:
 	return _prone_transition
 
 
-func is_exiting_prone_to_stand() -> bool:
-	"""Whether the active prone transition is returning to the standing pose."""
-	# Before the authored exit clip finishes, the intermediate target is crouch.
-	# Once that clip releases the pose, the shared stance blend continues to stand.
-	return _prone_transition and not _prone_entering \
-			and _prone_exit_to_stand and _prone_exit_clip_finished
-
-
 func get_prone_geometry_blend() -> float:
 	return _prone_geometry_blend
 

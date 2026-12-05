@@ -37,7 +37,7 @@ PlayerCollisionController
 
 医疗 hitbox 不覆盖脚底，因此胶囊的地面接触面固定在站立配置的底边。竖直胶囊使用“固定底边到最高 hitbox”的高度；水平胶囊也以同一底边为锚点，并同时包住 AABB 的上下、左右和前后角点。胶囊旋转时使用“球半径 + 中段在世界 Y 上的投影”计算真实垂直半高，再调整中心 Y；两种方向都不会把 `CharacterBody3D` 瞬间顶起或落下。
 
-`collision_bounds_max_height` 和 `collision_bounds_max_radius` 是正常动画数据的首选保护范围。如果首选范围无法包含输入包络，控制器会扩大搜索范围；完整包围输入的核心姿态优先于静默截断。如果异常包络已经低于配置地面、导致地面锚定在数学上无解，则降级为以包络中心定位的精确胶囊。`contains_envelope(AABB)` 提供只读断言接口，测试会逐角验证实际胶囊。
+`collision_bounds_max_height` 和 `collision_bounds_max_radius` 是正常动画数据的首选保护范围。如果首选范围无法包含输入包络，控制器会扩大搜索范围；完整包围输入的核心姿态优先于静默截断。如果异常包络已经低于配置地面、导致地面锚定在数学上无解，则降级为以包络中心定位的精确胶囊。
 
 ## 防抖与限速
 
@@ -60,7 +60,7 @@ PlayerCollisionController
 
 ## Fallback
 
-`set_fallback_height(float)` 是纯数值接口。模型尚未加载、hitbox 暂时不存在或自动拟合关闭时，`BasePlayer` 根据当前姿态混合写入 fallback；`prone_capsule_height`、`crouch_capsule_height` 等旧字段只服务这条降级路径，不参与正常的动态拟合。
+模型尚未加载、hitbox 暂时不存在或自动拟合关闭时，`BasePlayer` 根据当前姿态混合写入 fallback；`prone_capsule_height`、`crouch_capsule_height` 等旧字段只服务这条降级路径，不参与正常的动态拟合。
 
 ## 测试
 
