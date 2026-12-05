@@ -65,15 +65,3 @@ static func spin_drift_acceleration(
 	var time_factor := minf(maxf(flight_time_s, 0.0), 1.0)
 	return drift_axis.normalized() * float(rifling_direction) * scale * muzzle_speed_mps / twist_rate_m * time_factor * clampf(speed_ratio, 0.0, 1.0)
 
-
-## 根据射程估算弹头速度衰减（闭式解，供 hitscan 回退路径和调参参考）。
-## 模型：dv/dt = −k·v² 沿弹道积分 → v(d) = v₀ / (1 + k·d)，k = DRAG_SCALE / BC
-## [参数] muzzle_velocity  枪口初速（m/s）
-## [参数] _mass_kg         弹头质量（kg）；保留签名兼容，质量已由 BC 编码，不再参与计算
-## [参数] bc               弹道系数（G1 近似，典型值 0.15–0.6）
-## [参数] range_m          射程（m）
-## [返回] 衰减后速度（m/s）；bc ≤ 0 或 range ≤ 0 时直接返回枪口初速
-static func velocity_at_range(muzzle_velocity: float, _mass_kg: float, bc: float, range_m: float) -> float:
-	if bc <= 0.0 or range_m <= 0.0:
-		return muzzle_velocity
-	return muzzle_velocity / (1.0 + drag_factor(bc) * range_m)

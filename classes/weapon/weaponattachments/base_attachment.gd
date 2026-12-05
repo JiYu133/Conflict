@@ -65,7 +65,3 @@ func get_fov_override() -> float:
 	return config.fov_override
 
 # ──────────────────────────── 视觉接口 ────────────────────────────
-## 隐藏/显示准星（机瞄时显示瞄具准星，隐藏默认准星）
-func set_reticle_visible(visible: bool) -> void:
-	# 默认无准星节点，子类按需重写
-	pass

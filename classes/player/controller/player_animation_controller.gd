@@ -25,7 +25,6 @@ const SM_CROUCH_TURN_LEFT  := "CrouchTurnLeft"
 const SM_CROUCH_TURN_RIGHT := "CrouchTurnRight"
 const SM_PRONE_TURN_LEFT := "ProneTurnLeft"
 const SM_PRONE_TURN_RIGHT := "ProneTurnRight"
-const TURN_THRESHOLD_EPSILON := deg_to_rad(0.1)
 const LOCOMOTION_BLEND_RESPONSE := 18.0
 ## Direct prone locomotion clips bypass AnimationTree, so they need an
 ## explicit blend time when switching between idle and crawl directions.
@@ -622,11 +621,6 @@ func _resolve_ground_state() -> State:
 	return State.CROUCH_WALK if is_crouching else State.WALK
 
 
-
-
-
-
-
 func _transition(new_state: State) -> void:
 	if _state == new_state:
 		return
@@ -897,12 +891,6 @@ func _state_to_animation_name(state: State) -> StringName:
 		State.PRONE_TURN_LEFT: return get_prone_lateral_clip(true)
 		State.PRONE_TURN_RIGHT: return get_prone_lateral_clip(false)
 	return &""
-
-
-func _accumulate_turn_yaw() -> void:
-	var current_yaw := _player.rotation.y
-	_accumulated_turn_yaw += angle_difference(_last_observed_yaw, current_yaw)
-	_last_observed_yaw = current_yaw
 
 
 func _reset_turn_tracking() -> void:

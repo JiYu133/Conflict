@@ -16,7 +16,7 @@
   - `player` — `CharacterBody3D` 实例，用于查询 `is_on_floor()` 和速度。
   - `movement` — `PlayerMovementController`，提供 `jumped` / `landed` / `started_running` / `stopped_running` 信号及 `is_running()` 方法。
   - `model_manager` — `PlayerModelManager`，从中取得 `animator` 引用。
-- 使用 `is_connected()` 守卫防止热重载（`reload_model`）时信号重复连接。
+- 使用 `is_connected()` 守卫防止热重载时信号重复连接。
 - 初始化结束后自动过渡到 `IDLE` 状态。
 
 ## 信号（Signals）

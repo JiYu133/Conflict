@@ -211,10 +211,6 @@ func get_pose_source() -> Node3D:
 	return _pose_source
 
 
-func get_sway_pivot() -> Node3D:
-	return _sway_pivot
-
-
 func _refresh_pose_source_attachment() -> void:
 	var node: Node = _pose_source
 	while is_instance_valid(node):

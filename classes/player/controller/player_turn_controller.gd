@@ -61,9 +61,6 @@ func is_turning() -> bool:
 	return _turning
 
 
-func get_turn_progress() -> float:
-	return _last_progress if _turning else 0.0
-
 func get_debug_snapshot() -> Dictionary:
 	var prone_turn := _turn_state in [PlayerAnimationController.State.PRONE_TURN_LEFT, PlayerAnimationController.State.PRONE_TURN_RIGHT]
 	var direction := "left" if _turn_state in [PlayerAnimationController.State.TURN_LEFT, PlayerAnimationController.State.CROUCH_TURN_LEFT, PlayerAnimationController.State.PRONE_TURN_LEFT] else "right" if _turn_state in [PlayerAnimationController.State.TURN_RIGHT, PlayerAnimationController.State.CROUCH_TURN_RIGHT, PlayerAnimationController.State.PRONE_TURN_RIGHT] else "none"

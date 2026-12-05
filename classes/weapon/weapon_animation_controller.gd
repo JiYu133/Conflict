@@ -27,10 +27,6 @@ const ANIM_ADS_OUT         := "weapon_ads_out"
 const ANIM_EQUIP           := "weapon_equip"
 ## 收枪（切换武器前放下）
 const ANIM_HOLSTER         := "weapon_holster"
-## 手动拉机柄（哑火/烟囱卡弹单步排障）
-const ANIM_BOLT_PULL       := "weapon_bolt_pull"
-## 双上膛完整排障（退弹匣→两次拉机柄）
-const ANIM_MALFUNCTION_CLEAR := "weapon_malfunction_clear"
 
 var _weapon: BaseWeapon
 var _anim_player: AnimationPlayer
@@ -106,20 +102,8 @@ func play_ads_out() -> void:
 
 # ---- 排障动画（由 WeaponAnimationController 或外部调用） ------
 
-## 单步排障动画（哑火/烟囱卡弹）
-func play_malfunction_bolt_pull() -> void:
-	_play_safe(ANIM_BOLT_PULL)
-
-
-## 多步排障动画（双上膛）
-func play_malfunction_clear() -> void:
-	_play_safe(ANIM_MALFUNCTION_CLEAR)
-
 
 # ---- 装备/收枪（切换武器时由 WeaponManager 调用） -------------
-
-func play_equip() -> void:
-	_play_safe(ANIM_EQUIP)
 
 
 func play_holster() -> void:

@@ -55,17 +55,6 @@ func get_direction(bot: BasePlayer, destination: Vector3, delta: float, replan_i
 	return _avoid_local_obstacle(bot, direction.normalized())
 
 
-func forget(bot: BasePlayer) -> void:
-	if not bot:
-		return
-	var key := bot.get_instance_id()
-	var record: Dictionary = _agents.get(key, {})
-	var agent: NavigationAgent3D = record.get("agent", null)
-	if agent:
-		agent.queue_free()
-	_agents.erase(key)
-
-
 func _avoid_local_obstacle(bot: BasePlayer, direction: Vector3) -> Vector3:
 	var world := bot.get_world_3d()
 	if not world:

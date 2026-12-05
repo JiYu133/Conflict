@@ -49,9 +49,6 @@ enum RagdollPhase {
 var is_active: bool:
 	get: return _is_active
 
-## 当前阶段（只读）
-var current_phase: RagdollPhase = RagdollPhase.INACTIVE:
-	get: return _current_phase
 
 # 私有变量 ────────────────────────────────────────────────────
 

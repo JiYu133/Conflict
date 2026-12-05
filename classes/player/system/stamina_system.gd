@@ -136,8 +136,6 @@ func _physics_process(delta: float) -> void:
 
 # 公开查询 API ──────────────────────────────────────────────────
 
-func is_exhausted() -> bool:
-	return _is_exhausted
 
 func get_stamina_pct() -> float:
 	if max_stamina <= 0.0:

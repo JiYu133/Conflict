@@ -175,16 +175,6 @@ func get_legs_modifier() -> SkeletonModifier3D:
 	return _legs_modifier
 
 
-## 开发辅助：返回当前左手腕（未经 IK 时即动画手腕）在 LeftHandWristTarget 父节点空间中的变换，
-## 可直接写回护木 / 武器场景作为该 Marker 的 transform。
-func capture_support_hand_marker() -> Transform3D:
-	if not left_arm.is_bound() or not is_instance_valid(_support_marker):
-		return Transform3D.IDENTITY
-	var parent := _support_marker.get_parent() as Node3D
-	var wrist := TwoBoneIK.bone_world_transform(_skeleton, left_arm.hand)
-	return parent.global_transform.affine_inverse() * Transform3D(wrist.basis.orthonormalized(), wrist.origin)
-
-
 # ── 物理帧：地面检测 ─────────────────────────────────────────
 
 func _physics_process(_delta: float) -> void:

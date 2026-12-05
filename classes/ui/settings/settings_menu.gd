@@ -240,55 +240,6 @@ func _key_code(event: InputEventKey) -> int:
 	return event.physical_keycode if event.physical_keycode != 0 else event.keycode
 
 
-func _is_modifier_only_key(event: InputEventKey) -> bool:
-	return _key_code(event) in [KEY_CTRL, KEY_ALT, KEY_SHIFT, KEY_META]
-
-
-func _modifier_mask(key_code: int) -> int:
-	match key_code:
-		KEY_CTRL: return 1
-		KEY_ALT: return 2
-		KEY_SHIFT: return 4
-		KEY_META: return 8
-	return 0
-
-
-func _modifier_mask_from_key_event(event: InputEventKey) -> int:
-	var mask := 0
-	if event.ctrl_pressed:
-		mask |= _modifier_mask(KEY_CTRL)
-	if event.alt_pressed:
-		mask |= _modifier_mask(KEY_ALT)
-	if event.shift_pressed:
-		mask |= _modifier_mask(KEY_SHIFT)
-	if event.meta_pressed:
-		mask |= _modifier_mask(KEY_META)
-	return mask
-
-
-func _apply_modifier_mask(input_event: InputEvent) -> void:
-	for key_code in [KEY_CTRL, KEY_ALT, KEY_SHIFT, KEY_META]:
-		if _listening_modifier_mask & _modifier_mask(key_code):
-			_apply_modifier(input_event, key_code, true)
-
-
-func _apply_modifier(input_event: InputEvent, key_code: int, enabled: bool) -> void:
-	if input_event is InputEventKey:
-		var key_event := input_event as InputEventKey
-		match key_code:
-			KEY_CTRL: key_event.ctrl_pressed = enabled
-			KEY_ALT: key_event.alt_pressed = enabled
-			KEY_SHIFT: key_event.shift_pressed = enabled
-			KEY_META: key_event.meta_pressed = enabled
-	elif input_event is InputEventMouseButton:
-		var mouse_event := input_event as InputEventMouseButton
-		match key_code:
-			KEY_CTRL: mouse_event.ctrl_pressed = enabled
-			KEY_ALT: mouse_event.alt_pressed = enabled
-			KEY_SHIFT: mouse_event.shift_pressed = enabled
-			KEY_META: mouse_event.meta_pressed = enabled
-
-
 func _build_ui() -> void:
 	_backdrop = ColorRect.new()
 	_backdrop.color = Color(0.0, 0.0, 0.0, 0.16) if _title_mode else COL_BACKDROP

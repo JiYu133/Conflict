@@ -30,16 +30,8 @@ func invalidate() -> void:
 	_cache.clear()
 
 
-func is_configured() -> bool:
-	return is_instance_valid(_skeleton)
-
-
 func get_skeleton() -> Skeleton3D:
 	return _skeleton
-
-
-func get_max_depth() -> int:
-	return _max_depth
 
 
 ## 返回作用点骨骼影响到的全部骨骼。

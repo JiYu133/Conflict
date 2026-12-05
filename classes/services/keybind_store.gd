@@ -72,18 +72,6 @@ static func save_all() -> void:
 	cfg.save(SAVE_PATH)
 
 
-static func reset_action(action: String, persist: bool = true) -> void:
-	var defaults := _project_default_events(action)
-	_overrides.erase(action)
-	_apply_bindings_to_input_map(action, defaults)
-	if persist:
-		var cfg := ConfigFile.new()
-		cfg.load(SAVE_PATH)
-		if cfg.has_section_key(CONFIG_SECTION, action):
-			cfg.erase_section_key(CONFIG_SECTION, action)
-			cfg.save(SAVE_PATH)
-
-
 static func reset_all(persist: bool = true) -> void:
 	_overrides.clear()
 	for entry in ACTIONS:
@@ -92,10 +80,6 @@ static func reset_all(persist: bool = true) -> void:
 			_apply_bindings_to_input_map(action, _project_default_events(action))
 	if persist:
 		DirAccess.remove_absolute(SAVE_PATH)
-
-
-static func rebind_action(action: String, binding, persist: bool = true) -> void:
-	rebind_action_slot(action, 0, binding, persist)
 
 
 static func rebind_action_slot(action: String, slot: int, binding, persist: bool = true) -> void:
@@ -184,14 +168,6 @@ static func restore_bindings(snapshot: Dictionary) -> void:
 			continue
 		_overrides[action] = _duplicate_bindings(snapshot[action])
 		_apply_bindings_to_input_map(action, _overrides[action])
-
-
-static func describe_action(action: String) -> String:
-	for binding in _get_bindings(action):
-		var label := describe_binding(binding)
-		if label != "":
-			return label
-	return SettingsText.BIND_UNBOUND
 
 
 static func describe_action_slot(action: String, slot: int) -> String:

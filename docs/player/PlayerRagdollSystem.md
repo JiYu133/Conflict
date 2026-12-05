@@ -47,7 +47,6 @@
 | 属性 | 类型 | 说明 |
 |---|---|---|
 | `is_active` | `bool` | 死亡流程是否已激活 |
-| `current_phase` | `RagdollPhase` | 当前动画/物理阶段 |
 
 ## 公开方法
 

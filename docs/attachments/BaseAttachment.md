@@ -28,7 +28,7 @@ initialize(cfg: AttachmentConfig, weapon: BaseWeapon) -> void
 
 全部直接读 `config` 字段，子类可重写：
 
-`get_spread_modifier(is_ads)` / `get_ads_speed_modifier()` / `get_weight()` / `suppresses_muzzle_flash()` / `suppresses_sound()` / `get_length_modifier()` / `get_magnification()` / `get_fov_override()` / `set_reticle_visible(visible)`
+`get_spread_modifier(is_ads)` / `get_ads_speed_modifier()` / `get_weight()` / `suppresses_muzzle_flash()` / `suppresses_sound()` / `get_length_modifier()` / `get_magnification()` / `get_fov_override()`
 
 后座相关效果不通过 `recoil_*_modifier` 接口叠加。握把、枪托、枪口装置等物理配件由 `RecoilPhysicsModel` 直接读取其质量、位置、支撑参数和燃气参数。
 

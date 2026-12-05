@@ -49,10 +49,6 @@ func get_player() -> BasePlayer:
 	return _player
 
 
-func get_spawn_transform() -> Transform3D:
-	return initial_spawn_transform
-
-
 func set_spawn_transform(spawn_transform: Transform3D) -> void:
 	initial_spawn_transform = spawn_transform
 	_spawn_captured = true
@@ -187,15 +183,6 @@ func get_brain(bot: BasePlayer) -> AIPlayerBrain:
 	return brain as AIPlayerBrain if is_instance_valid(brain) else null
 
 
-func get_brains() -> Array[AIPlayerBrain]:
-	var result: Array[AIPlayerBrain] = []
-	for key in _brains.keys():
-		var brain = _brains[key]
-		if is_instance_valid(brain):
-			result.append(brain as AIPlayerBrain)
-	return result
-
-
 func get_ai_player_by_id(ai_player_id: int) -> AIPlayer:
 	var ai_player = _ai_players.get(ai_player_id, null)
 	if is_instance_valid(ai_player):
@@ -210,11 +197,6 @@ func get_ai_players() -> Array[AIPlayer]:
 		if ai_player:
 			result.append(ai_player)
 	return result
-
-
-func get_ai_player(ai_player_id: int) -> AIPlayer:
-	var ai_player = _ai_players.get(ai_player_id, null)
-	return ai_player as AIPlayer if is_instance_valid(ai_player) else null
 
 
 ## Assigns a tactical AIConfig to an existing AIPlayer. Player model and

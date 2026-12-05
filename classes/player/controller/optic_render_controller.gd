@@ -8,7 +8,6 @@ extends Node
 const VIEWPORT_SIZE := Vector2i(512, 512)
 const LOCAL_WEAPON_RENDER_LAYER := 20
 # Deprecated compatibility constant; unavailable at runtime.
-const MODE_PIXEL_ZOOM := "pixel_zoom"
 const MODE_DUAL_CAMERA := "dual_camera"
 const LENS_SHADER := preload("res://assets/shaders/optic_lens.gdshader")
 

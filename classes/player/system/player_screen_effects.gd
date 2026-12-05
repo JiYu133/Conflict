@@ -14,8 +14,6 @@ var _logger: LoggerService = GlobalLogger
 #   10 NotificationManager — 通知，永远最顶
 # ============================================================
 
-## 喘气音效预留接口
-signal should_play_breath(intensity: float)
 
 # ── 体力/疼痛效果参数 ────────────────────────────────────────
 const HIT_FEEDBACK_DECAY_TIME: float = 1.25
