@@ -1,9 +1,249 @@
 [gd_resource type="BehaviorTree" format=3 uid="uid://bh3ru3mbh5ens"]
 
-[ext_resource type="Script" uid="uid://d0dlholotqmrx" path="res://classes/bot/limbo/limbo_bot_tick.gd" id="1_task"]
+[ext_resource type="Script" path="res://classes/bot/limbo/tasks/sense_environment.gd" id="1_cj8g8"]
+[ext_resource type="Script" path="res://classes/bot/limbo/tasks/check_flag.gd" id="2_dm6fp"]
+[ext_resource type="Script" path="res://classes/bot/limbo/tasks/hold_position.gd" id="3_cdwxj"]
+[ext_resource type="Script" path="res://classes/bot/limbo/tasks/move_to.gd" id="4_68a7f"]
+[ext_resource type="Script" path="res://classes/bot/limbo/tasks/clear_malfunction.gd" id="5_cngm0"]
+[ext_resource type="Script" path="res://classes/bot/limbo/tasks/reload_weapon.gd" id="6_yrwdy"]
+[ext_resource type="Script" path="res://classes/bot/limbo/tasks/follow_squad_command.gd" id="7_r6f02"]
+[ext_resource type="Script" path="res://classes/bot/aim/ai_simple_aim.gd" id="8_rt170"]
+[ext_resource type="Script" path="res://classes/bot/limbo/tasks/aim_at_target.gd" id="9_8ey35"]
+[ext_resource type="Script" path="res://classes/bot/limbo/tasks/fire_at_target.gd" id="10_xtfew"]
+[ext_resource type="Script" path="res://classes/bot/limbo/tasks/search_last_known.gd" id="11_w0jk4"]
+[ext_resource type="Script" path="res://classes/bot/limbo/tasks/patrol_area.gd" id="12_5qw5w"]
 
-[sub_resource type="BTAction" id="BTAction_ai_tick"]
-script = ExtResource("1_task")
+[sub_resource type="BTAction" id="BTAction_s1tf0"]
+script = ExtResource("1_cj8g8")
+
+[sub_resource type="BTCondition" id="BTCondition_a5ecl"]
+script = ExtResource("2_dm6fp")
+flag = &"is_incapacitated"
+
+[sub_resource type="BTAction" id="BTAction_kythv"]
+script = ExtResource("3_cdwxj")
+crouch_when_holding = false
+
+[sub_resource type="BTDynamicSequence" id="BTDynamicSequence_gcw2v"]
+custom_name = "Incapacitated"
+children = [SubResource("BTCondition_a5ecl"), SubResource("BTAction_kythv")]
+
+[sub_resource type="BTCondition" id="BTCondition_ugl22"]
+script = ExtResource("2_dm6fp")
+flag = &"retreat_order"
+
+[sub_resource type="BTCondition" id="BTCondition_d81u7"]
+script = ExtResource("2_dm6fp")
+flag = &"at_extraction"
+
+[sub_resource type="BTAction" id="BTAction_0u7yi"]
+script = ExtResource("3_cdwxj")
+face_var = &"last_known_enemy_position"
+profile_context = &"retreat"
+
+[sub_resource type="BTDynamicSequence" id="BTDynamicSequence_ww2a3"]
+custom_name = "Hold extraction"
+children = [SubResource("BTCondition_d81u7"), SubResource("BTAction_0u7yi")]
+
+[sub_resource type="BTAction" id="BTAction_tfwdu"]
+script = ExtResource("4_68a7f")
+destination_var = &"rally_position"
+profile_context = &"retreat"
+run = true
+sprint = true
+release_weapon = true
+
+[sub_resource type="BTDynamicSelector" id="BTDynamicSelector_tasmv"]
+custom_name = "Hold at extraction or fall back"
+children = [SubResource("BTDynamicSequence_ww2a3"), SubResource("BTAction_tfwdu")]
+
+[sub_resource type="BTDynamicSequence" id="BTDynamicSequence_irjn8"]
+custom_name = "Retreat"
+children = [SubResource("BTCondition_ugl22"), SubResource("BTDynamicSelector_tasmv")]
+
+[sub_resource type="BTCondition" id="BTCondition_pdmet"]
+script = ExtResource("2_dm6fp")
+flag = &"weapon_malfunction"
+
+[sub_resource type="BTAction" id="BTAction_n6tne"]
+script = ExtResource("5_cngm0")
+
+[sub_resource type="BTDynamicSequence" id="BTDynamicSequence_7sx35"]
+custom_name = "Clear malfunction"
+children = [SubResource("BTCondition_pdmet"), SubResource("BTAction_n6tne")]
+
+[sub_resource type="BTCondition" id="BTCondition_mpjee"]
+script = ExtResource("2_dm6fp")
+flag = &"needs_reload"
+
+[sub_resource type="BTAction" id="BTAction_pomak"]
+script = ExtResource("6_yrwdy")
+
+[sub_resource type="BTDynamicSequence" id="BTDynamicSequence_l82e5"]
+custom_name = "Reload"
+children = [SubResource("BTCondition_mpjee"), SubResource("BTAction_pomak")]
+
+[sub_resource type="BTCondition" id="BTCondition_asgsr"]
+script = ExtResource("2_dm6fp")
+flag = &"command_ignores_enemies"
+
+[sub_resource type="BTAction" id="BTAction_6y50x"]
+script = ExtResource("7_r6f02")
+
+[sub_resource type="BTDynamicSequence" id="BTDynamicSequence_ot47t"]
+custom_name = "Ordered move (ignores enemies)"
+children = [SubResource("BTCondition_asgsr"), SubResource("BTAction_6y50x")]
+
+[sub_resource type="BTCondition" id="BTCondition_vdlmd"]
+script = ExtResource("2_dm6fp")
+
+[sub_resource type="BTCondition" id="BTCondition_csj6r"]
+script = ExtResource("2_dm6fp")
+flag = &"target_visible"
+
+[sub_resource type="BTCondition" id="BTCondition_2eyeh"]
+script = ExtResource("2_dm6fp")
+flag = &"target_reacted"
+expected = false
+
+[sub_resource type="BTAction" id="BTAction_2ou3s"]
+script = ExtResource("3_cdwxj")
+face_var = &"target_position"
+profile_context = &"combat"
+crouch_when_holding = false
+
+[sub_resource type="BTDynamicSequence" id="BTDynamicSequence_1is8a"]
+custom_name = "React to new target"
+children = [SubResource("BTCondition_vdlmd"), SubResource("BTCondition_csj6r"), SubResource("BTCondition_2eyeh"), SubResource("BTAction_2ou3s")]
+
+[sub_resource type="BTCondition" id="BTCondition_t24rv"]
+script = ExtResource("2_dm6fp")
+
+[sub_resource type="BTCondition" id="BTCondition_iy5ac"]
+script = ExtResource("2_dm6fp")
+flag = &"target_visible"
+
+[sub_resource type="BTCondition" id="BTCondition_w218l"]
+script = ExtResource("2_dm6fp")
+flag = &"is_suppressing"
+
+[sub_resource type="Resource" id="Resource_sdc15"]
+script = ExtResource("8_rt170")
+turn_speed_degrees = 540.0
+ready_tolerance_degrees = 2.0
+offset_smoothing = 0.3
+
+[sub_resource type="BTAction" id="BTAction_nxlgk"]
+script = ExtResource("9_8ey35")
+aim_provider = SubResource("Resource_sdc15")
+profile_context = &"suppress"
+
+[sub_resource type="BTAction" id="BTAction_tdx3c"]
+script = ExtResource("10_xtfew")
+profile_context = &"suppress"
+
+[sub_resource type="BTParallel" id="BTParallel_7gdqg"]
+custom_name = "Aim + Fire (suppress)"
+children = [SubResource("BTAction_nxlgk"), SubResource("BTAction_tdx3c")]
+
+[sub_resource type="BTDynamicSequence" id="BTDynamicSequence_s5t8m"]
+custom_name = "Suppress"
+children = [SubResource("BTCondition_t24rv"), SubResource("BTCondition_iy5ac"), SubResource("BTCondition_w218l"), SubResource("BTParallel_7gdqg")]
+
+[sub_resource type="BTCondition" id="BTCondition_yru2e"]
+script = ExtResource("2_dm6fp")
+
+[sub_resource type="BTCondition" id="BTCondition_dgp48"]
+script = ExtResource("2_dm6fp")
+flag = &"target_visible"
+
+[sub_resource type="BTCondition" id="BTCondition_y34a1"]
+script = ExtResource("2_dm6fp")
+flag = &"target_in_range"
+
+[sub_resource type="Resource" id="Resource_s60wo"]
+script = ExtResource("8_rt170")
+turn_speed_degrees = 540.0
+ready_tolerance_degrees = 2.0
+offset_smoothing = 0.3
+
+[sub_resource type="BTAction" id="BTAction_g6mdx"]
+script = ExtResource("9_8ey35")
+aim_provider = SubResource("Resource_s60wo")
+
+[sub_resource type="BTAction" id="BTAction_61x4k"]
+script = ExtResource("10_xtfew")
+
+[sub_resource type="BTParallel" id="BTParallel_hw5ec"]
+custom_name = "Aim + Fire (combat)"
+children = [SubResource("BTAction_g6mdx"), SubResource("BTAction_61x4k")]
+
+[sub_resource type="BTDynamicSequence" id="BTDynamicSequence_sij74"]
+custom_name = "Engage"
+children = [SubResource("BTCondition_yru2e"), SubResource("BTCondition_dgp48"), SubResource("BTCondition_y34a1"), SubResource("BTParallel_hw5ec")]
+
+[sub_resource type="BTCondition" id="BTCondition_6ax7o"]
+script = ExtResource("2_dm6fp")
+flag = &"has_command"
+
+[sub_resource type="BTAction" id="BTAction_qamor"]
+script = ExtResource("7_r6f02")
+
+[sub_resource type="BTDynamicSequence" id="BTDynamicSequence_oxsb5"]
+custom_name = "Follow squad command"
+children = [SubResource("BTCondition_6ax7o"), SubResource("BTAction_qamor")]
+
+[sub_resource type="BTCondition" id="BTCondition_o37fi"]
+script = ExtResource("2_dm6fp")
+
+[sub_resource type="BTCondition" id="BTCondition_4im4p"]
+script = ExtResource("2_dm6fp")
+flag = &"target_visible"
+
+[sub_resource type="BTAction" id="BTAction_7ldmk"]
+script = ExtResource("4_68a7f")
+destination_var = &"target_position"
+profile_context = &"combat"
+
+[sub_resource type="BTDynamicSequence" id="BTDynamicSequence_joutp"]
+custom_name = "Chase"
+children = [SubResource("BTCondition_o37fi"), SubResource("BTCondition_4im4p"), SubResource("BTAction_7ldmk")]
+
+[sub_resource type="BTCondition" id="BTCondition_jjgal"]
+script = ExtResource("2_dm6fp")
+flag = &"has_enemy_memory"
+
+[sub_resource type="BTAction" id="BTAction_ifqcb"]
+script = ExtResource("11_w0jk4")
+
+[sub_resource type="BTDynamicSequence" id="BTDynamicSequence_gh8fo"]
+custom_name = "Search"
+children = [SubResource("BTCondition_jjgal"), SubResource("BTAction_ifqcb")]
+
+[sub_resource type="BTCondition" id="BTCondition_4dnp5"]
+script = ExtResource("2_dm6fp")
+flag = &"at_objective"
+expected = false
+
+[sub_resource type="BTAction" id="BTAction_6elea"]
+script = ExtResource("4_68a7f")
+run = true
+
+[sub_resource type="BTDynamicSequence" id="BTDynamicSequence_ovlpm"]
+custom_name = "Move to objective"
+children = [SubResource("BTCondition_4dnp5"), SubResource("BTAction_6elea")]
+
+[sub_resource type="BTAction" id="BTAction_eq7kp"]
+script = ExtResource("12_5qw5w")
+
+[sub_resource type="BTDynamicSelector" id="BTDynamicSelector_qli67"]
+custom_name = "Decide (top = highest priority)"
+children = [SubResource("BTDynamicSequence_gcw2v"), SubResource("BTDynamicSequence_irjn8"), SubResource("BTDynamicSequence_7sx35"), SubResource("BTDynamicSequence_l82e5"), SubResource("BTDynamicSequence_ot47t"), SubResource("BTDynamicSequence_1is8a"), SubResource("BTDynamicSequence_s5t8m"), SubResource("BTDynamicSequence_sij74"), SubResource("BTDynamicSequence_oxsb5"), SubResource("BTDynamicSequence_joutp"), SubResource("BTDynamicSequence_gh8fo"), SubResource("BTDynamicSequence_ovlpm"), SubResource("BTAction_eq7kp")]
+
+[sub_resource type="BTDynamicSequence" id="BTDynamicSequence_sf0bi"]
+custom_name = "AI Root"
+children = [SubResource("BTAction_s1tf0"), SubResource("BTDynamicSelector_qli67")]
 
 [resource]
-root_task = SubResource("BTAction_ai_tick")
+description = "Default AIPlayer behaviour: sense, then the highest-priority branch whose conditions hold."
+root_task = SubResource("BTDynamicSequence_sf0bi")
