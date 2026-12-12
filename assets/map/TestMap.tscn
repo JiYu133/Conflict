@@ -11,6 +11,8 @@
 [ext_resource type="Script" uid="uid://o3ws2ok6niro" path="res://classes/ui/mission_recording_overlay.gd" id="12_recording"]
 [ext_resource type="FontFile" uid="uid://0n3bwgyunwgh" path="res://assets/fonts/ConflictCJKUI.ttf" id="13_recording_font"]
 
+[ext_resource type="PackedScene" path="res://assets/map/scatter_grass_trial.tscn" id="14_scatter_grass"]
+
 [sub_resource type="ProceduralSkyMaterial" id="ProceduralSkyMaterial_8k4i4"]
 sky_horizon_color = Color(0.66224277, 0.6717428, 0.6867428, 1)
 ground_horizon_color = Color(0.66224277, 0.6717428, 0.6867428, 1)
@@ -97,6 +99,8 @@ player_config = ExtResource("5_config")
 
 [node name="AIPlayerManager" type="Node" parent="." unique_id=1703700006]
 script = ExtResource("9_ai_player_manager")
+
+[node name="ScatterGrassTrial" parent="." instance=ExtResource("14_scatter_grass")]
 
 [node name="UI" type="CanvasLayer" parent="." unique_id=1913911604]
 

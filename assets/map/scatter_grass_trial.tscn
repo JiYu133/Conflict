@@ -1,0 +1,56 @@
+[gd_scene format=3 uid="uid://ceya4t5sumih4"]
+
+[ext_resource type="Script" path="res://addons/proton_scatter/src/scatter.gd" id="1_scatter"]
+[ext_resource type="Script" path="res://addons/proton_scatter/src/stack/modifier_stack.gd" id="2_stack"]
+[ext_resource type="Script" path="res://addons/proton_scatter/src/modifiers/base_modifier.gd" id="3_dq6i0"]
+[ext_resource type="Script" path="res://addons/proton_scatter/src/modifiers/create_inside_random.gd" id="3_random"]
+[ext_resource type="Script" path="res://addons/proton_scatter/src/modifiers/randomize_transforms.gd" id="4_variation"]
+[ext_resource type="Script" path="res://addons/proton_scatter/src/modifiers/project_on_geometry.gd" id="5_project"]
+[ext_resource type="Script" path="res://addons/proton_scatter/src/scatter_item.gd" id="6_item"]
+[ext_resource type="Script" path="res://addons/proton_scatter/src/scatter_shape.gd" id="7_shape"]
+[ext_resource type="Script" path="res://addons/proton_scatter/src/shapes/box_shape.gd" id="8_box"]
+
+[sub_resource type="Resource" id="Resource_random"]
+script = ExtResource("3_random")
+amount = 65536
+restrict_height = true
+reference_frame = 1
+
+[sub_resource type="Resource" id="Resource_variation"]
+script = ExtResource("4_variation")
+rotation = Vector3(0, 180, 0)
+scale = Vector3(0.12, 0.25, 0.12)
+reference_frame = 2
+
+[sub_resource type="Resource" id="Resource_project"]
+script = ExtResource("5_project")
+ray_length = 24.0
+ray_offset = 24.0
+max_slope = 50.0
+
+[sub_resource type="Resource" id="Resource_stack"]
+script = ExtResource("2_stack")
+stack = Array[ExtResource("3_dq6i0")]([SubResource("Resource_random"), SubResource("Resource_variation"), SubResource("Resource_project")])
+
+[sub_resource type="Resource" id="Resource_box"]
+script = ExtResource("8_box")
+size = Vector3(64, 4, 64)
+
+[node name="ScatterGrassTrial" type="Node3D" unique_id=2086408685]
+script = ExtResource("1_scatter")
+global_seed = 5186
+enable_updates_in_game = false
+modifier_stack = SubResource("Resource_stack")
+
+[node name="Grass" type="Node3D" parent="." unique_id=1458879425]
+script = ExtResource("6_item")
+source_scale_multiplier = 0.9
+override_cast_shadow = 0
+visibility_range_end = 42.0
+visibility_range_end_margin = 4.0
+lod_generate = false
+path = "res://assets/map_assets/scatter_grass/grass_2.tscn"
+
+[node name="Coverage" type="Node3D" parent="." unique_id=1376749978]
+script = ExtResource("7_shape")
+shape = SubResource("Resource_box")
