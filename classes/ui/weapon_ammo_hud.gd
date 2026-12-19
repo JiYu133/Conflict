@@ -265,7 +265,7 @@ func _refresh() -> void:
 func _magazine_capacity() -> int:
 	if not is_instance_valid(_weapon):
 		return 0
-	var mag := _weapon._get_attachment_config_of_type(MagazineConfig) as MagazineConfig
+	var mag := _weapon.get_attachment_config(MagazineConfig) as MagazineConfig
 	if mag:
 		return mag.magazine_capacity
 	return 30

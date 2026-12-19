@@ -3,6 +3,7 @@ extends Node
 
 signal weapon_changed(new_weapon: BaseWeapon)
 signal aiming_changed(aiming: bool)
+signal aim_input_requested(aiming: bool)
 
 ## 配件装备/卸载后由此信号通知 UI 更新
 signal attachment_equipped(slot_name: String, attachment_name: String)
@@ -131,6 +132,35 @@ func set_settings_service(service) -> void:
 	settings_service = service
 	if current_weapon and current_weapon.fx_controller:
 		current_weapon.fx_controller.set_settings_service(service)
+
+
+## The player forwards gameplay input after applying its control and UI gates.
+func handle_input(event: InputEvent) -> void:
+	if event.is_action_pressed("aim") or event.is_action_released("aim"):
+		var ads_mode := String(settings_service.get_value("controls/ads_input_mode", "hold")) if settings_service else "hold"
+		if event.is_action_pressed("aim"):
+			aim_input_requested.emit(not is_aiming if ads_mode == "toggle" else true)
+		elif ads_mode == "hold":
+			aim_input_requested.emit(false)
+	if event.is_action_pressed("reload"):
+		reload()
+	if event.is_action_pressed("fire"):
+		press_trigger()
+	if event.is_action_released("fire"):
+		release_trigger()
+	if event.is_action_pressed("clear_malfunction"):
+		attempt_malfunction_clearance()
+
+
+func on_owner_started_sprinting() -> void:
+	release_trigger()
+	cancel_aiming()
+
+
+func debug_refill_ammo() -> void:
+	if current_weapon:
+		current_weapon.debug_refill_ammo()
+
 
 func press_trigger() -> void:
 	if current_weapon:

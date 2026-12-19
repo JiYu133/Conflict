@@ -21,8 +21,8 @@
 |------|------|---------|
 | `jumped` | 无 | 玩家按下跳跃键且在地面时 |
 | `landed` | 无 | `is_on_floor()` 出现上升沿（从空中落回地面的第一帧） |
-| `started_running` | 无 | 从非奔跑状态进入奔跑状态时 |
-| `stopped_running` | 无 | 松开 sprint 或 move_forward 时 |
+| `started_running` / `stopped_running` | 无 | AI 进入／退出主动小跑时 |
+| `started_sprinting` / `stopped_sprinting` | 无 | 进入／退出疾跑时 |
 
 ## 公开属性（Properties）
 
@@ -38,13 +38,17 @@
 
 ### `is_running() -> bool`
 
-返回当前是否处于奔跑状态，供外部系统（如摄像机控制器、动画控制器）查询。
+返回 AI 是否处于主动小跑步态。本地小跑动画由实际速度驱动。
+
+### `is_sprinting() -> bool`
+
+返回当前移动速度目标是否为疾跑速度。
 
 ### `clear_locomotion_state() -> void`
 
-清除冲刺、奔跑、Shift 长按、起步爆发计时、步态相位和“上一帧有输入”等瞬时状态。如果调用前正在冲刺或奔跑，会通过正常退出路径发射对应的停止信号。
+清除主动步态、疾跑抑制、起步爆发计时、步态相位和“上一帧有输入”等状态。退出疾跑或小跑时发出对应的停止信号。
 
-`BasePlayer.set_controllable(false)` 会立即调用该方法；控制器在后续不可控帧也会防御性地再次调用。这保证暂停菜单、设置页、武器改装界面或自由视角接管输入后，旧的奔跑状态不会在恢复控制时继续生效。
+控制器在失去控制权，以及玩家死亡或进入布娃娃状态时清理移动状态。
 
 ## 内部逻辑说明
 
@@ -52,9 +56,9 @@
 
 1. **控制权检查** — 玩家不可控时先清理移动状态；死亡或布娃娃状态直接清零速度，其他接管状态继续应用重力、地面贴合和水平制动后调用 `move_and_slide()`，但不再读取移动输入
 2. **读取输入方向** — 从 `move_left/right/forward/backward` 四轴合成二维输入向量
-3. **Sprint 信号检测** — 在地面/空中均有效，松开 sprint 立即发出 `stopped_running`
+3. **选择步态** — 本地角色在有前进输入、站姿允许且满足体力和伤情条件时，按住 Shift（`sprint`）即可疾跑。松开后立即恢复步行速度目标，不保留短按切换状态。AI 可通过虚拟输入主动请求小跑或疾跑。
 4. **地面水平速度**
-   - 根据 sprint 状态选择 `walk_speed` 或 `run_speed` 作为基础速度
+   - 本地玩家使用 `walk_speed` 或 `sprint_speed`。AI 主动小跑时使用 `run_speed`。下蹲速度仍按姿态插值。
    - 横向移动乘以 `lateral_speed_ratio`，后退乘以 `backward_speed_ratio`
    - 通过 dot product 计算速度方向与输入方向夹角，进行转向减速
    - 起步边沿触发爆发计时器，短暂提升速度倍率
@@ -66,6 +70,8 @@
 7. **重力** — 不在地面时每帧累减 `gravity * delta`；落地后将 `_velocity.y` 钳制到 `PlayerConfig.floor_snap_velocity`（默认 `-0.5`），防止下坡时向下速度持续累积
 8. **应用移动** — 写入 `_player.velocity` 并调用 `move_and_slide()`，再将碰撞后实际速度同步回 `_velocity`
 9. **落地检测** — 检测 `is_on_floor()` 上升沿并发出 `landed`
+
+松开 Shift 后，速度按地面加速度逐步回落。动画控制器以实际水平速度混合 Walk、Run 和 Sprint，所以小跑动画在加速和减速时都会出现。[PlayerAnimationController](PlayerAnimationController.md)
 
 ## 依赖关系
 

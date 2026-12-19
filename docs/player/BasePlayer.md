@@ -17,7 +17,14 @@
 4. `_create_ui_subsystems()` 为本地玩家创建 `PlayerUILayer` 等组件，AI 跳过本地 UI。
 5. `_connect_signals()` 连接组件事件；随后按配置加载角色模型。
 
-模型加载完成后，`_on_model_loaded()` 分步完成布娃娃初始化、模型挂载、动画激活、骨骼绑定、相机与武器挂点接入，以及初始武器装备。武器阻挡检测在控制器阶段初始化，通过状态提供者读取实际武器数据。
+`PlayerModelManager` 将模型实例挂到玩家下并发出 `model_loaded`。`_on_model_loaded()` 依次初始化布娃娃、应用模型朝向和姿态、绑定动画与骨骼、启用视角、接入武器挂点和装备初始武器。AI 可通过 `begin_deferred_model_load()` 分帧加载模型和装备。
+
+## 组件边界
+
+- `StanceController` 提供姿态值和俯卧混合值。`BasePlayer` 将这些值传给 `PlayerCollisionController` 与 `PlayerModelManager`，分别由它们计算备用胶囊和模型 Y 偏移。碰撞控制器自行管理俯卧结束后的包络采样延时，空间不足时通过 `transition_blocked` 通知姿态控制器回退。
+- 站姿与蹲姿切换请求通过 `stance_target_changed` 通知移动控制器。移动控制器收到蹲姿目标时立即退出疾跑，并在姿态过渡期间检查当前高度和目标高度。
+- `PlayerUILayer.is_capturing_input()` 提供本地界面的输入占用状态。本地玩家通过控制权检查后，把武器键位交给 `WeaponManager`。`WeaponManager` 发出 `aim_input_requested`，由 `BasePlayer` 协调冲刺抑制与 ADS。
+- `BasePlayer` 协调死亡、昏迷、复活及遭遇战出生涉及的控制权、动画、布娃娃、碰撞体与本地表现。
 
 ## 信号（Signals）
 
@@ -45,7 +52,7 @@
 | `ui_layer` | `PlayerUILayer` | 本地玩家界面装配层；AI 为空 |
 | `animation_controller` | `PlayerAnimationController` | 动画控制器引用 |
 
-`BasePlayer` 同时是玩家子系统的组合根：它负责连接 stance 信号，并通过公开的纯数值接口更新 movement、camera、model 与 collision。在这条姿态/碰撞数据流中，业务组件不互相保存引用；医疗 hitbox 包络以 `Callable -> AABB` 注入碰撞控制器。
+医疗 hitbox 包络以 `Callable -> AABB` 注入碰撞控制器。移动与相机控制器直接订阅 `stance_changed`。
 
 ## 公开方法（Methods）
 
@@ -56,7 +63,10 @@
 将 `is_alive` 设为 `true`，禁用布娃娃系统。若玩家已存活则直接返回。
 
 ### `set_controllable(enabled: bool) -> void`
-设置 `controllable` 标志并记录日志。切换为 `false` 时会立即调用 `movement_controller.clear_locomotion_state()`，结束冲刺/奔跑并清除步态、Shift 长按和起步爆发等瞬时移动状态，避免菜单或自由视角接管后恢复出旧输入。
+设置基础控制权并记录日志。`PlayerControlState` 结合存活状态和各组件的临时锁计算实际控制权，移动控制器在自己的更新周期处理控制权丢失。
+
+### `reload_model() -> void`
+热重载模型，重新调用 `model_manager.load_model()` 并走正常的 `model_loaded` 绑定流程。
 
 ## 依赖关系
 
@@ -66,4 +76,3 @@
 ## 注意事项
 
 - 模型加载前骨骼和武器挂点可能尚未就绪，组件应通过注入的状态提供者处理这种情况。
-- `_on_model_loaded()` 中会将模型从 `ModelManager` 下移到 `BasePlayer` 自身下，以确保变换跟随玩家根节点。

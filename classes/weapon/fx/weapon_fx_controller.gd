@@ -263,7 +263,7 @@ func _process(delta: float) -> void:
 ## 有效枪管长度：取已装枪管组件，无枪管时使用安全默认值
 func _effective_barrel_length() -> float:
 	if _weapon and _weapon.attachment_manager:
-		var barrel := _weapon._get_attachment_config_of_type(BarrelConfig) as BarrelConfig
+		var barrel := _weapon.get_attachment_config(BarrelConfig) as BarrelConfig
 		if barrel:
 			return barrel.barrel_length
 	return DEFAULT_BARREL_LENGTH

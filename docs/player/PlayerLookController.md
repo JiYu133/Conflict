@@ -12,6 +12,12 @@
 - Releasing `free_look` smoothly returns the temporary yaw and pitch offsets to zero.
 - `PlayerTurnController` reads the base view yaw, so free look cannot trigger an unwanted turn.
 
+## Body turning
+
+`PlayerTurnController` uses the base view from `PlayerLookController` and the horizontal motion and stance from the movement system. It advances body yaw during authored turns and handles the smooth return to locomotion or the landing yaw transition. Animation supplies clip progress, and the camera requests locomotion alignment before sampling the head pose.
+
+Starting a prone roll or entering a ragdoll state cancels an active body turn and its pending yaw blend. Model unload clears the same state before a new skeleton is attached.
+
 ## Related configuration
 
 | Configuration | Meaning |

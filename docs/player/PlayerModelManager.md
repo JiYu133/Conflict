@@ -41,7 +41,15 @@
 
 ### `set_model_vertical_offset(value: float) -> void`
 
-公开的纯数值表现接口。`BasePlayer` 组合根负责把姿态混合结果传入；模型管理器不保存或查询 stance 组件。
+写入模型根节点的 Y 偏移。
+
+### `apply_stance_geometry(stance: float, prone_blend: float) -> void`
+
+根据传入的姿态值、俯卧混合值和移动配置计算模型根节点的 Y 偏移。
+
+### `configure_world_visuals() -> void`
+
+为 AI 模型停用自带相机，并恢复第一人称资源中用于隐藏头部的网格渲染设置。医疗命中调试网格沿用自己的显示状态。
 
 ### `find_node_by_names(names: Array, type: String = "") -> Node`
 
@@ -62,4 +70,4 @@
 
 - 采用"先实例化新模型、验证成功后再卸载旧模型"的顺序，防止新模型失败时玩家变成隐形状态。
 - 不要把 `_create_collision_body()` 或姿态碰撞逻辑重新加入本类；模型热重载不应改变物理对象的所有权。
-- 若 `player_config` 为 `null`，会使用默认的 `PlayerConfig.new()` 和 `ModelLookupConfig.new()`，可能导致找不到骨骼或动画，并输出 `push_warning`。
+- 缺少 `player_config` 或模型场景时会报告错误。缺少模型查找配置时使用默认配置。

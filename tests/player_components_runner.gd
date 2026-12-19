@@ -62,8 +62,9 @@ func _run() -> void:
 
 func _test_lean(player: BasePlayer, map: Node3D) -> void:
 	var lean := player.lean_controller
-	var max_angle := deg_to_rad(player.player_config.lean_max_angle_degrees)
-	var settle_time := 14.0 / player.player_config.lean_angular_response
+	var config := player.player_config.lean_config
+	var max_angle := deg_to_rad(config.max_angle_degrees)
+	var settle_time := config.max_angle_degrees / minf(config.lean_speed_degrees, config.return_speed_degrees) + 10.0 / config.angular_response
 	var camera := player.camera_controller.get_active_camera()
 	var head: BoneAttachment3D = player.camera_controller.get("_bone_attachment")
 	player.movement_controller.set_physics_process(false)
@@ -71,45 +72,66 @@ func _test_lean(player: BasePlayer, map: Node3D) -> void:
 	var neutral_head := head.global_position
 
 	_send_key(KEY_E, true)
-	_send_key(KEY_E, false)
-	await _frames(3)
-	var initial_angle := lean.applied_angle
-	await _frames(3)
-	var mid_angle := lean.applied_angle
-	await _frames(3)
-	var later_angle := lean.applied_angle
-	_check(initial_angle > 0.0 and initial_angle < mid_angle and mid_angle < later_angle
-		and later_angle - mid_angle < mid_angle - initial_angle,
-		"a tap eases toward the lean target over multiple frames")
+	await _frames(5)
+	var normal_angle := lean.applied_angle
+	_check(normal_angle > 0.0 and normal_angle < max_angle, "holding E starts leaning over multiple frames")
 	await get_tree().create_timer(settle_time).timeout
-	_check(is_equal_approx(lean.applied_angle, max_angle),
-		"E taps to the configured right angle (%s/%s, wall limited: %s)" % [lean.applied_angle, max_angle, lean.wall_limited])
+	_check(is_equal_approx(lean.applied_angle, max_angle), "holding E reaches the configured right angle")
 	_check(absf(rad_to_deg(camera.global_rotation.z + lean.applied_angle)) < 0.2,
 		"camera banks by the same angle as the spine")
-	_send_key(KEY_Q, true)
-	_send_key(KEY_Q, false)
+	_send_key(KEY_E, false)
 	await _frames(3)
 	_check(lean.applied_angle > 0.0 and lean.applied_angle < max_angle,
-		"return to neutral also eases over multiple frames")
+		"releasing E starts a smooth return")
+	_send_key(KEY_ALT, true)
+	var returning_angle := lean.applied_angle
+	await _frames(8)
+	_check(is_equal_approx(lean.applied_angle, returning_angle), "Alt locks the angle during return")
+	_send_key(KEY_ALT, false)
 	await get_tree().create_timer(settle_time).timeout
-	_check(is_zero_approx(lean.applied_angle), "a tap on either side returns a lean to neutral (%s)" % lean.applied_angle)
+	_check(is_zero_approx(lean.applied_angle), "releasing Alt returns the player to neutral")
 
-	_send_key(KEY_Q, true)
-	await get_tree().create_timer(0.45).timeout
-	_send_key(KEY_Q, false)
-	await get_tree().create_timer(settle_time).timeout
-	var held_angle := lean.applied_angle
-	_check(rad_to_deg(held_angle) < -5.0 and rad_to_deg(held_angle) > -20.0,
-		"Q hold increases the lean gradually and keeps a partial angle on release")
+	_send_key(KEY_ALT, true)
+	_send_key(KEY_Q, true, true)
+	await _frames(5)
+	var fine_angle := lean.applied_angle
+	_check(fine_angle < 0.0 and absf(fine_angle) < normal_angle, "Alt reduces the Q/E adjustment speed")
+	_send_key(KEY_Q, false, true)
+	await _frames(10)
+	_check(is_equal_approx(lean.applied_angle, fine_angle), "releasing Q while holding Alt preserves the angle")
+	_send_key(KEY_Q, true, true)
 	await _frames(6)
-	_check(is_equal_approx(lean.applied_angle, held_angle),
-		"lean remains at the released angle (%s/%s)" % [lean.applied_angle, held_angle])
-	_send_key(KEY_Q, true)
+	var before_alt_release := lean.applied_angle
+	_check(before_alt_release < fine_angle, "Q can continue adjusting while Alt is held")
+	_send_key(KEY_ALT, false)
+	await _frames(2)
+	_check(lean.applied_angle > before_alt_release and lean.applied_angle < 0.0,
+		"releasing Alt eases toward neutral even while Q remains held")
 	_send_key(KEY_Q, false)
 	await get_tree().create_timer(settle_time).timeout
 
 	_send_key(KEY_E, true)
+	await _frames(5)
+	_send_key(KEY_ALT, true)
 	_send_key(KEY_E, false)
+	var locked_angle := lean.applied_angle
+	await _frames(4)
+	_check(is_equal_approx(lean.applied_angle, locked_angle), "Alt can lock an active lean")
+	player.movement_controller._enter_sprint()
+	await _frames(2)
+	_check(lean.applied_angle > 0.0 and lean.applied_angle < locked_angle,
+		"running interrupts a locked lean with a transition")
+	_check(absf(rad_to_deg(camera.global_rotation.z + lean.applied_angle)) < 0.2,
+		"camera follows the applied angle during a running interruption")
+	await get_tree().create_timer(settle_time).timeout
+	_check(is_zero_approx(lean.applied_angle), "running returns the player to neutral")
+	player.movement_controller._exit_sprint()
+	_send_key(KEY_ALT, false)
+	await _frames(3)
+	_check(is_zero_approx(lean.applied_angle), "ending a run does not restore the cancelled lock")
+
+	await _test_lean_fatigue(player, config)
+	_send_key(KEY_E, true)
 	await get_tree().create_timer(settle_time).timeout
 	var free_head := head.global_position
 	var eye_before_wall := camera.global_position
@@ -140,15 +162,54 @@ func _test_lean(player: BasePlayer, map: Node3D) -> void:
 	await get_tree().create_timer(settle_time).timeout
 	_check(is_equal_approx(lean.applied_angle, max_angle),
 		"lean resumes when wall clearance opens (%s/%s, wall limited: %s)" % [lean.applied_angle, max_angle, lean.wall_limited])
-	lean.reset()
+	_send_key(KEY_E, false)
+	await get_tree().create_timer(settle_time).timeout
 	player.model_manager.animation_tree.active = true
 	player.movement_controller.set_physics_process(true)
 
 
-func _send_key(code: Key, pressed: bool) -> void:
+func _test_lean_fatigue(player: BasePlayer, config: LeanConfig) -> void:
+	var lean := player.lean_controller
+	var recovery := maxf(config.recovery_time, config.repeat_window) + 0.1
+	await get_tree().create_timer(recovery).timeout
+	_send_key(KEY_E, true)
+	await _frames(1)
+	var initial_angle := lean.applied_angle
+	await _frames(3)
+	var normal_travel := lean.applied_angle - initial_angle
+	_send_key(KEY_E, false)
+	await get_tree().create_timer(recovery).timeout
+
+	for _tap in 3:
+		_send_key(KEY_E, true)
+		_send_key(KEY_E, false)
+		_send_key(KEY_Q, true)
+		_send_key(KEY_Q, false)
+		await _frames(1)
+	_send_key(KEY_E, true)
+	await _frames(1)
+	initial_angle = lean.applied_angle
+	await _frames(3)
+	var slowed_travel := lean.applied_angle - initial_angle
+	_check(slowed_travel > 0.0 and slowed_travel < normal_travel * 0.8,
+		"rapid direction changes slow subsequent leaning")
+	_send_key(KEY_E, false)
+	await get_tree().create_timer(recovery).timeout
+	_send_key(KEY_E, true)
+	await _frames(1)
+	initial_angle = lean.applied_angle
+	await _frames(3)
+	var recovered_travel := lean.applied_angle - initial_angle
+	_check(absf(recovered_travel - normal_travel) < deg_to_rad(0.2), "lean speed recovers after a break")
+	_send_key(KEY_E, false)
+	await get_tree().create_timer(recovery).timeout
+
+
+func _send_key(code: Key, pressed: bool, alt_pressed: bool = false) -> void:
 	var event := InputEventKey.new()
 	event.physical_keycode = code
 	event.pressed = pressed
+	event.alt_pressed = alt_pressed
 	Input.parse_input_event(event)
 	Input.flush_buffered_events()
 

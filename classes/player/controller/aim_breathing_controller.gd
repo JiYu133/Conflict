@@ -1,16 +1,13 @@
 class_name AimBreathingController
 extends Node
 
-## Receives input/ADS state through composition. Produces a view-space breathing
-## target for the existing weapon spring; never modifies weapon or IK data.
-signal idle_pause_changed(paused: bool)
+## Receives input/ADS state through composition and produces a view-space breathing pose.
 
 var _config := AimConfig.new()
 var _state_provider: Callable
 var _phase := 0.0
 var _hold_weight := 0.0
 var _holding := false
-var _idle_paused := false
 
 
 func initialize(config: AimConfig, state_provider: Callable) -> void:
@@ -26,9 +23,6 @@ func _process(delta: float) -> void:
 
 
 func update_breathing(delta: float, aiming: bool, hold_requested: bool) -> void:
-	if _idle_paused != aiming:
-		_idle_paused = aiming
-		idle_pause_changed.emit(aiming)
 	_holding = aiming and hold_requested
 	var blend_time := _config.hold_blend_time if _holding else _config.release_blend_time
 	_hold_weight = move_toward(_hold_weight, 1.0 if _holding else 0.0,

@@ -14,7 +14,8 @@
 | 字段 | 类型 | 默认值 | 说明 |
 |------|------|--------|------|
 | `walk_speed` | `float` | `1.5` | 行走速度（m/s），参考负重士兵战术行走 1.2–1.5 m/s |
-| `run_speed` | `float` | `3.5` | 奔跑速度（m/s），参考负重士兵持续跑步 3.5–4.0 m/s |
+| `run_speed` | `float` | `3.5` | AI 主动小跑速度，也是本地小跑动画的混合参考速度（m/s） |
+| `sprint_speed` | `float` | `6.0` | 疾跑速度（m/s），本地通过按住 Shift 请求，默认玩家资源覆盖为 5.0 |
 | `ground_acceleration` | `float` | `6.0` | 地面加速度（m/s²），起步约需 0.6s 到达步行速度 |
 | `jump_force` | `float` | `3.2` | 跳跃初速度（m/s） |
 | `gravity` | `float` | `9.8` | 重力加速度（m/s²） |
@@ -26,7 +27,7 @@
 | `lateral_dot_threshold` | `float` | `0.7` | 横移判定 dot product 阈值，高于此值视为纯侧移，乘以 `lateral_speed_ratio` 限速 |
 | `turn_decel_min_speed` | `float` | `0.01` | 启用转向减速的最低速度（m/s）；**注意**：代码中比较的是 `length_squared() > value²`，因此此字段的语义是速度（m/s），不是 length_squared |
 | `air_input_threshold` | `float` | `0.1` | 空中加速/减速切换的目标速度阈值（m/s）；低于此值使用 `air_deceleration`，高于则用 `air_acceleration` |
-| `moving_body_turn_speed_degrees` | `float` | `360.0` | 移动时下半身/玩家根节点追随实际水平速度方向的最大转向速度（度/秒）；上半身瞄准由脊柱修正独立完成 |
+| `moving_body_turn_speed_degrees` | `float` | `1080.0` | 移动时下半身/玩家根节点追随实际水平速度方向的最大转向速度（度/秒）；上半身瞄准由脊柱修正独立完成 |
 | `moving_body_velocity_yaw_threshold_degrees` | `float` | `120.0` | 速度与视角夹角不超过此值时身体才转向速度；超过阈值的后方移动保持身体朝向视角，以播放后退动画 |
 
 ### 运动手感

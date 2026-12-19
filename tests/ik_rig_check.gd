@@ -187,10 +187,10 @@ func _run() -> void:
 
 	await _test_slope()
 
-	player.movement_controller._is_sprinting = true
+	player.movement_controller._enter_sprint()
 	rig.update(1.0, true, false, true)
 	_check(is_equal_approx(rig.get_arm_weight(), rig._config.sprint_arm_weight), "sprinting lowers both arms to the sprint weight")
-	player.movement_controller._is_sprinting = false
+	player.movement_controller._exit_sprint()
 	await _frames(30)
 
 	player.stance_controller._enter_prone()

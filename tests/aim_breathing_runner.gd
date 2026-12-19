@@ -111,8 +111,9 @@ func _test_live_breathing(player: BasePlayer, weapon: BaseWeapon) -> void:
 	await _frames(30)
 	player.weapon_manager.set_aiming(false)
 	await _frames(1)
-	_check(not breathing.is_holding_breath() and not player.animation_controller._idle_paused,
-		"ADS exit clears hold and restores idle while Alt stays down")
+	var idle_speed := float(player.model_manager.animation_tree.get("parameters/Idle/Rate/scale"))
+	_check(not breathing.is_holding_breath() and idle_speed > 0.0 and idle_speed < 1.0,
+		"ADS exit clears hold and eases idle playback back in while Alt stays down")
 	_alt(false, KEY_LOCATION_LEFT)
 	seed(12345)
 	_check(recoil == weapon.recoil_component.physics_model.get_shot_impulse(), "breath hold preserves single shot recoil")

@@ -83,13 +83,12 @@ func _apply_base_yaw_input(input_yaw: float) -> float:
 		return _base_yaw + input_yaw
 
 	var limit := deg_to_rad(movement_config.turn_view_limit_degrees)
-	var prone := _player.stance_controller \
-			and (_player.stance_controller.is_prone() \
-			or _player.stance_controller.is_prone_transitioning())
+	var prone := _player.stance_controller and _player.stance_controller.is_prone_or_transitioning()
+	var moving := _player.movement_controller and _player.movement_controller.has_horizontal_motion()
 	# Airborne input rotates the view but never synchronizes the body.
 	# Prone movement is intentionally excluded: its body yaw is owned by the
 	# prone turn controller rather than standing-style free body alignment.
-	if _player.is_on_floor() and _is_moving() and not prone:
+	if _player.is_on_floor() and moving and not prone:
 		return _base_yaw + input_yaw
 	var ratio := 1.0
 	if _player.is_on_floor():
@@ -116,12 +115,6 @@ func _clamp_free_yaw_to_body() -> void:
 		angle_difference(_player.rotation.y, visual_yaw), -limit, limit
 	)
 	_free_yaw_offset = angle_difference(_base_yaw, clamped_yaw)
-
-
-func _is_moving() -> bool:
-	if not is_instance_valid(_player):
-		return false
-	return Vector2(_player.velocity.x, _player.velocity.z).length_squared() > 0.01
 
 
 func is_free_look_active() -> bool:

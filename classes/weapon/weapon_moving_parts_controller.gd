@@ -79,7 +79,7 @@ func _on_bolt_moving(position: float) -> void:
 		return
 
 	var travel: float = 0.08
-	var bolt_cfg := _weapon._get_attachment_config_of_type(BoltCarrierConfig) as BoltCarrierConfig
+	var bolt_cfg := _weapon.get_attachment_config(BoltCarrierConfig) as BoltCarrierConfig
 	if bolt_cfg:
 		travel = bolt_cfg.bolt_travel_m
 

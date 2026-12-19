@@ -18,7 +18,7 @@ PlayerCollisionController
 调试 / 测试 / 未来消费者
 ```
 
-`BasePlayer` 是组合根，负责把 `HealthSystem.get_collision_envelope` 注入碰撞组件，并把 stance 信号转换成模型 Y 偏移和无 hitbox 时的 fallback 高度。跨组件接线集中在这里；业务组件之间不互相持有。
+`BasePlayer` 注入 `HealthSystem.get_collision_envelope`，并把当前姿态和俯卧混合值传给碰撞组件。碰撞组件根据移动配置计算备用胶囊的高度和中心点，并管理包络采样时机。
 
 ## 3D 动态拟合
 
@@ -60,7 +60,7 @@ PlayerCollisionController
 
 ## Fallback
 
-模型尚未加载、hitbox 暂时不存在或自动拟合关闭时，`BasePlayer` 根据当前姿态混合写入 fallback；`prone_capsule_height`、`crouch_capsule_height` 等旧字段只服务这条降级路径，不参与正常的动态拟合。
+`apply_stance_geometry(stance, prone_blend)` 根据配置更新备用胶囊。模型尚未加载、hitbox 暂时不存在或自动拟合关闭时，碰撞组件使用这套几何参数。俯卧及其切换期间也使用备用胶囊，离开俯卧后等姿态稳定两帧再恢复包络采样。`set_fallback_geometry(height, center_y)` 可直接提供数值。
 
 ## 测试
 

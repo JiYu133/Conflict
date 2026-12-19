@@ -156,6 +156,15 @@ func get_attachment_in_slot(slot_name: String) -> BaseAttachment:
 	return null
 
 
+## Returns the first installed config with this script in slot registration order.
+func get_attachment_config(config_script: Script) -> AttachmentConfig:
+	for slot in _slots.values():
+		var attachment: BaseAttachment = slot.current_attachment
+		if slot.is_occupied and attachment and attachment.config and attachment.config.get_script() == config_script:
+			return attachment.config
+	return null
+
+
 ## 返回指定类型的第一个已装配配件。
 ## 管理器只提供查询，不承担配件行为或武器逻辑。
 func get_attachment_of_type(attachment_type: AttachmentConfig.AttachmentType) -> BaseAttachment:

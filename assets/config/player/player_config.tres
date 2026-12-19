@@ -14,6 +14,10 @@
 [ext_resource type="Resource" uid="uid://c1fx0rcem1ld8" path="res://assets/config/player/force_config_default.tres" id="12_force"]
 [ext_resource type="Resource" uid="uid://d36s35ui66nmt" path="res://assets/config/player/aim_config_default.tres" id="13_aim"]
 [ext_resource type="Script" uid="uid://vpccxvdior7v" path="res://classes/player/config/stamina_config.gd" id="13_t0cxy"]
+[ext_resource type="Script" uid="uid://cedh58wu816vh" path="res://classes/player/config/lean_config.gd" id="14_lean"]
+
+[sub_resource type="Resource" id="Resource_lean"]
+script = ExtResource("14_lean")
 
 [sub_resource type="Resource" id="Resource_brjvt"]
 script = ExtResource("13_t0cxy")
@@ -24,10 +28,7 @@ metadata/_custom_type_script = "uid://vpccxvdior7v"
 [resource]
 script = ExtResource("1_vyh63")
 movement_config = ExtResource("9_movcfg")
-lean_max_angle_degrees = 20.0
-lean_hold_threshold = 0.09999999999999999
-lean_hold_speed_degrees = 40.0
-lean_angular_response = 15.0
+lean_config = SubResource("Resource_lean")
 model_scene = ExtResource("3_f37k6")
 model_config = ExtResource("1_6gouf")
 camera_config = ExtResource("5_camcfg")

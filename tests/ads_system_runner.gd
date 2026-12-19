@@ -31,6 +31,7 @@ func _run() -> void:
 	)
 	await _test_input_modes(player)
 	_test_action_priority(player)
+	await _test_live_transition(player, weapon)
 
 	var muzzle_before := weapon.get_muzzle_direction()
 	var control_before := weapon._get_control_multiplier()
@@ -74,7 +75,12 @@ func _run() -> void:
 	_check(is_equal_approx(player.camera_controller.get_ads_progress(), 0.75)
 		and is_equal_approx(player.camera_controller.get_ads_blend(), 0.84375),
 		"ADS-out uses the same deterministic smoothstep timing")
+	var blend_before_reversal := player.camera_controller.get_ads_blend()
 	manager.set_aiming(true)
+	player.camera_controller._update_ads(raise_time / 16.0)
+	_check(is_equal_approx(player.camera_controller.get_ads_blend(),
+		lerpf(blend_before_reversal, 1.0, 0.15625)),
+		"reversing mid-transition eases from the current visual pose")
 	player.camera_controller._update_ads(raise_time)
 	await _frames(160)
 	var active_camera := player.camera_controller.get_active_camera()
@@ -112,8 +118,16 @@ func _run() -> void:
 	_test_eye_anchor(player)
 	await _test_obstruction(player, weapon)
 
-	manager.reload()
-	_check(not manager.is_aiming, "reload cancels ADS")
+	var reload_event := InputEventAction.new()
+	reload_event.action = &"reload"
+	reload_event.pressed = true
+	player.acquire_control_lock("reload_input_test")
+	player._input(reload_event)
+	_check(not weapon.is_reloading, "control lock blocks reload input")
+	player.release_control_lock("reload_input_test")
+	player._input(reload_event)
+	_check(weapon.is_reloading and not manager.is_aiming,
+		"reload input starts the equipped weapon's reload and cancels ADS")
 	manager.set_aiming(true)
 	manager.attempt_malfunction_clearance()
 	_check(not manager.is_aiming, "malfunction action cancels ADS")
@@ -188,6 +202,42 @@ func _test_action_priority(player: BasePlayer) -> void:
 		"starting a new sprint cancels ADS"
 	)
 	player.movement_controller._exit_sprint()
+
+
+func _test_live_transition(player: BasePlayer, weapon: BaseWeapon) -> void:
+	# Let the map spawn settle before measuring the render-frame motion.
+	await _frames(140)
+	var controller := player.camera_controller
+	var camera := controller.get_active_camera()
+	var tree := player.model_manager.animation_tree
+	var camera_config := player.player_config.camera_config
+	var anchor := weapon.get_ads_anchor()
+	var hip_distance := anchor.global_position.distance_to(camera.global_position)
+	for aiming: bool in [true, false]:
+		player._input(_aim_event(aiming))
+		var intermediate_frames := 0
+		var camera_step := 0.0
+		var rates_follow_blend := true
+		for frame in 45:
+			var previous_eye := camera.global_position
+			await get_tree().process_frame
+			camera_step = maxf(camera_step, camera.global_position.distance_to(previous_eye))
+			var blend := controller.get_ads_blend()
+			if blend > 0.1 and blend < 0.9:
+				var sight_distance := anchor.global_position.distance_to(camera.global_position)
+				if sight_distance > hip_distance * 0.1 and sight_distance < hip_distance * 0.9:
+					intermediate_frames += 1
+				var expected_stiffness := camera_config.spring_stiffness_h * lerpf(
+					1.0, camera_config.ads_stiffness_multiplier, blend)
+				rates_follow_blend = rates_follow_blend and is_equal_approx(
+					controller._spring_x.stiffness, expected_stiffness) and is_equal_approx(
+						float(tree.get("parameters/Idle/Rate/scale")), 1.0 - blend)
+		var distance := anchor.global_position.distance_to(camera.global_position)
+		var direction := "in" if aiming else "out"
+		_check(intermediate_frames >= 2 and rates_follow_blend,
+			"ADS-%s eases the camera spring and idle rate on live frames" % direction)
+		_check(camera_step < 0.03 and (distance < 0.02 if aiming else distance > hip_distance * 0.5),
+			"ADS-%s moves the sight to its endpoint without camera jumps" % direction)
 
 
 func _test_synthetic_optic(

@@ -36,6 +36,10 @@ const PARAM_WALK_BLEND         := "parameters/Walk/blend_position"
 const PARAM_CROUCH_WALK_BLEND  := "parameters/CrouchWalk/blend_position"
 const PARAM_RUN_BLEND          := "parameters/Run/blend_position"
 const PARAM_SPRINT_BLEND       := "parameters/Sprint/blend_position"
+const PARAM_GROUND_GAIT        := "parameters/Walk/Gait/blend_amount"
+const PARAM_GROUND_WALK_BLEND  := "parameters/Walk/Walk/blend_position"
+const PARAM_GROUND_RUN_BLEND   := "parameters/Walk/Run/blend_position"
+const PARAM_GROUND_SPRINT_BLEND := "parameters/Walk/Sprint/blend_position"
 const PARAM_STANCE_BLEND       := "parameters/Idle/Pose/blend_position"
 ## The authored prone lateral clips are also used by the independent prone
 ## turn controller. Keep the resource mapping in one place without coupling
@@ -73,23 +77,21 @@ var _playback: AnimationNodeStateMachinePlayback
 var _movement: PlayerMovementController
 var _player: CharacterBody3D
 var _config: PlayerConfig
+var _speed_blended_locomotion := false
 
 var _state: State = State.IDLE
 var _land_timer: float = 0.0
 var _was_on_floor: bool = true
 # Smoothed local velocity last written to the tree. INF forces the first update.
 var _last_blend_vel: Vector2 = Vector2.INF
-var _last_observed_yaw: float = 0.0
-var _accumulated_turn_yaw: float = 0.0
-var _turn_timer: float = 0.0
 var _external_turn_active: bool = false
 var _external_turn_speed: float = 1.0
 var _external_turn_position: float = 0.0
 var _prone_animation_override: StringName = &""
 var _direct_prone_turn: bool = false
 var _prone_turn_release_pending: bool = false
-var _idle_paused := false
-var _prone_idle_paused := false
+var _idle_playback_speed := 1.0
+var _prone_idle_rate_applied := false
 var _prone_resume_speed := 1.0
 
 
@@ -107,14 +109,16 @@ func initialize(player: CharacterBody3D, movement: PlayerMovementController, mod
 		movement.landed.connect(_on_landed)
 	if not player.died.is_connected(_on_died):
 		player.died.connect(_on_died)
-	if not player.revived.is_connected(_on_revived):
-		player.revived.connect(_on_revived)
+	if not player.revived.is_connected(resume_locomotion):
+		player.revived.connect(resume_locomotion)
 
 	# 连接姿态控制器信号
 	if player.stance_controller and not player.stance_controller.stance_changed.is_connected(_on_stance_changed):
 		player.stance_controller.stance_changed.connect(_on_stance_changed)
 
 	_animation_tree = model_manager.animation_tree
+	if _animator != model_manager.animator:
+		_prone_idle_rate_applied = false
 	_animator = model_manager.animator
 
 	if not is_instance_valid(_animation_tree):
@@ -130,6 +134,7 @@ func initialize(player: CharacterBody3D, movement: PlayerMovementController, mod
 
 	GlobalLogger.info("AnimationController", "Initialized with AnimationTree.")
 	_setup_animations()
+	_speed_blended_locomotion = _setup_ground_gait_blend()
 	_normalize_prone_hips_height()
 	_setup_turn_filters()
 	_setup_idle_time_controls()
@@ -140,7 +145,6 @@ func initialize(player: CharacterBody3D, movement: PlayerMovementController, mod
 	_playback.start(SM_IDLE, true)
 	_state = State.IDLE
 	_last_blend_vel = Vector2.INF
-	_reset_turn_tracking()
 
 
 # 初始化动画资源设置 ────────────────────────────────────
@@ -342,7 +346,7 @@ func _setup_idle_time_controls() -> void:
 			turn.connect_node("Layer", 0, "Base")
 			_animation_tree.set("parameters/%s/Base/Pose/blend_position" % state_name, _current_stance_value())
 	_animation_tree.set(PARAM_STANCE_BLEND, _current_stance_value())
-	set_idle_paused(_idle_paused)
+	set_ads_idle_blend(1.0 - _idle_playback_speed)
 
 
 func _with_idle_time_control(pose: AnimationNode) -> AnimationNodeBlendTree:
@@ -354,26 +358,31 @@ func _with_idle_time_control(pose: AnimationNode) -> AnimationNodeBlendTree:
 	return tree
 
 
-## Freeze only authored idle time; locomotion, turn legs and modifiers keep running.
 func set_idle_paused(paused: bool) -> void:
-	_idle_paused = paused
+	set_ads_idle_blend(1.0 if paused else 0.0)
+
+
+## Slow only the authored idle layers as the ADS blend approaches 1.
+func set_ads_idle_blend(blend: float) -> void:
+	_idle_playback_speed = 1.0 - blend
 	if _animation_tree and _playback:
-		_animation_tree.set("parameters/Idle/Rate/scale", 0.0 if paused else 1.0)
+		_animation_tree.set("parameters/Idle/Rate/scale", _idle_playback_speed)
 		for state_name in TURN_STATE_NAMES:
-			_animation_tree.set("parameters/%s/Base/Rate/scale" % state_name, 0.0 if paused else 1.0)
-	_update_prone_idle_pause()
+			_animation_tree.set("parameters/%s/Base/Rate/scale" % state_name, _idle_playback_speed)
+	_update_prone_idle_rate()
 
 
-func _update_prone_idle_pause() -> void:
+func _update_prone_idle_rate() -> void:
 	if not _animator:
 		return
-	var pause_idle := _idle_paused and _prone_animation_override == &"prone_idle/mixamo_com"
-	if pause_idle and not _prone_idle_paused:
-		_prone_resume_speed = _animator.speed_scale
-		_animator.speed_scale = 0.0
-	elif not pause_idle and _prone_idle_paused:
+	var slow_idle := _idle_playback_speed < 1.0 and _prone_animation_override == &"prone_idle/mixamo_com"
+	if slow_idle:
+		if not _prone_idle_rate_applied:
+			_prone_resume_speed = _animator.speed_scale
+		_animator.speed_scale = _prone_resume_speed * _idle_playback_speed
+	elif _prone_idle_rate_applied:
 		_animator.speed_scale = _prone_resume_speed
-	_prone_idle_paused = pause_idle
+	_prone_idle_rate_applied = slow_idle
 
 
 func _get_animation_for_node(animation_node: AnimationNodeAnimation) -> Animation:
@@ -405,6 +414,33 @@ func _apply_config_to_transitions() -> void:
 		var to := sm.get_transition_to(i)
 		if from == SM_CROUCH_WALK or to == SM_CROUCH_WALK:
 			sm.get_transition(i).xfade_time = xfade
+
+
+func _setup_ground_gait_blend() -> bool:
+	if _player.is_ai_player:
+		return false
+	var state_machine := _animation_tree.tree_root as AnimationNodeStateMachine
+	if not state_machine.has_node(SM_WALK) or not state_machine.has_node(SM_RUN) or not state_machine.has_node(SM_SPRINT):
+		return false
+	var walk := state_machine.get_node(SM_WALK) as AnimationNodeBlendSpace2D
+	var run := state_machine.get_node(SM_RUN) as AnimationNodeBlendSpace2D
+	var sprint := state_machine.get_node(SM_SPRINT) as AnimationNodeBlendSpace2D
+	if not walk or not run or not sprint:
+		return false
+
+	# Blend3 samples Walk at -1, Run at 0 and Sprint at +1.
+	var gait := AnimationNodeBlend3.new()
+	var locomotion := AnimationNodeBlendTree.new()
+	locomotion.add_node(SM_WALK, walk, Vector2(0, 0))
+	locomotion.add_node(SM_RUN, run, Vector2(0, 150))
+	locomotion.add_node(SM_SPRINT, sprint, Vector2(0, 300))
+	locomotion.add_node(&"Gait", gait, Vector2(250, 150))
+	locomotion.connect_node(&"Gait", 0, SM_WALK)
+	locomotion.connect_node(&"Gait", 1, SM_RUN)
+	locomotion.connect_node(&"Gait", 2, SM_SPRINT)
+	locomotion.connect_node(&"output", 0, &"Gait")
+	state_machine.replace_node(SM_WALK, locomotion)
+	return true
 
 
 func _setup_turn_transitions() -> void:
@@ -448,7 +484,7 @@ func _is_root_motion_track(track_path: NodePath) -> bool:
 
 
 func _process(delta: float) -> void:
-	_update_prone_idle_pause()
+	_update_prone_idle_rate()
 	if not is_instance_valid(_player) or not is_instance_valid(_animation_tree) or not _playback:
 		return
 	if _prone_animation_override != &"":
@@ -460,9 +496,6 @@ func _process(delta: float) -> void:
 	# responsible only for AnimationTree state transitions.
 
 	if _is_turn_state(_state):
-		if _external_turn_active:
-			return
-		_process_turn(delta)
 		return
 
 	# 落地过渡计时：倒计时结束后按地面速度决定切回 IDLE/WALK/RUN
@@ -494,13 +527,9 @@ func _process(delta: float) -> void:
 
 	_was_on_floor = on_floor
 
-	# 地面状态：每帧主动驱动 IDLE ↔ WALK 切换
-	# RUN 由信号和 is_running() 协同驱动
+	# 姿态与地面移动状态由同一入口解析。
 	if on_floor and _state != State.JUMP:
-		var ground_state := _resolve_ground_state()
-		_transition(ground_state)
-		if ground_state != State.IDLE:
-			_reset_turn_tracking()
+		_transition(_resolve_ground_state())
 
 # BlendSpace2D 混合坐标更新 ───────────────────────────────────
 
@@ -540,10 +569,23 @@ func _update_blend_positions(delta: float) -> void:
 	var crouch_normalized := (vel_2d / maxf(_config.crouch_speed, 0.001)).limit_length(1.0)
 	var crouch_blend := Vector2(crouch_normalized.y, -crouch_normalized.x)
 
-	_animation_tree.set(PARAM_WALK_BLEND, walk_blend)
 	_animation_tree.set(PARAM_CROUCH_WALK_BLEND, crouch_blend)
-	_animation_tree.set(PARAM_RUN_BLEND, run_blend)
-	_animation_tree.set(PARAM_SPRINT_BLEND, sprint_blend)
+	if _speed_blended_locomotion:
+		_animation_tree.set(PARAM_GROUND_WALK_BLEND, walk_blend)
+		_animation_tree.set(PARAM_GROUND_RUN_BLEND, run_blend)
+		_animation_tree.set(PARAM_GROUND_SPRINT_BLEND, sprint_blend)
+		_animation_tree.set(PARAM_GROUND_GAIT, _get_ground_gait_blend(vel_2d.length()))
+	else:
+		_animation_tree.set(PARAM_WALK_BLEND, walk_blend)
+		_animation_tree.set(PARAM_RUN_BLEND, run_blend)
+		_animation_tree.set(PARAM_SPRINT_BLEND, sprint_blend)
+
+
+func _get_ground_gait_blend(speed: float) -> float:
+	var walk_speed := _config.walk_speed
+	var run_speed := clampf(_config.run_speed, walk_speed, maxf(walk_speed, _config.sprint_speed))
+	var speed_range := run_speed - walk_speed if speed < run_speed else _config.sprint_speed - run_speed
+	return clampf((speed - run_speed) / maxf(speed_range, 0.001), -1.0, 1.0)
 
 
 # 信号回调 ──────────────────────────────────────────────────
@@ -579,18 +621,15 @@ func _on_died() -> void:
 	# 直接通过 AnimationPlayer 播放，此处仅阻止 _process()
 	# 进行自动状态切换。
 	_state = State.DEATH
-	_turn_timer = 0.0
-	_reset_turn_tracking()
 
 func on_unconscious() -> void:
 	# 昏迷时同样停止动画状态机，防止 AnimationTree 覆盖物理骨骼姿势
 	_state = State.DEATH
 
-func _on_revived() -> void:
+func resume_locomotion() -> void:
 	if not _playback:
 		return
 	_was_on_floor = _player.is_on_floor() if is_instance_valid(_player) else false
-	_reset_turn_tracking()
 	_transition(_resolve_ground_state())
 
 
@@ -600,7 +639,7 @@ func _on_revived() -> void:
 func _resolve_ground_state() -> State:
 	if not _player:
 		return State.IDLE
-	if _movement and _movement.is_sprinting():
+	if not _speed_blended_locomotion and _movement and _movement.is_sprinting():
 		return State.SPRINT
 	if _movement and _movement.is_running():
 		return State.RUN
@@ -631,25 +670,6 @@ func _transition(new_state: State) -> void:
 	_state = new_state
 
 
-func _try_start_turn() -> void:
-	# Kept as a compatibility no-op for old debug scripts. PlayerTurnController
-	# owns thresholding and clip completion using AnimationTree playback data.
-	return
-
-
-func _process_turn(delta: float) -> void:
-	var ground_state := _resolve_ground_state()
-	if not _player.is_on_floor() or ground_state != State.IDLE:
-		_turn_timer = 0.0
-		_reset_turn_tracking()
-		_transition(ground_state if _player.is_on_floor() else State.FALL)
-		return
-
-	_turn_timer -= delta
-	if _turn_timer <= 0.0:
-		_transition(State.IDLE)
-
-
 func get_current_state() -> State:
 	return _state
 
@@ -669,7 +689,7 @@ func play_prone_transition(kind: String) -> bool:
 	if not player:
 		return false
 	_prone_animation_override = &"prone_enter/mixamo_com" if kind == "enter" else &"prone_exit/mixamo_com"
-	_update_prone_idle_pause()
+	_update_prone_idle_rate()
 	if not player.has_animation(_prone_animation_override):
 		_prone_animation_override = &""
 		if _animation_tree:
@@ -693,7 +713,7 @@ func get_prone_transition_length(kind: String) -> float:
 
 func clear_prone_override() -> void:
 	_prone_animation_override = &""
-	_update_prone_idle_pause()
+	_update_prone_idle_rate()
 	if _animator:
 		_animator.stop()
 	if _animation_tree:
@@ -768,7 +788,7 @@ func _play_prone_clip(
 	var clip := player.get_animation(anim)
 	clip.loop_mode = Animation.LOOP_LINEAR if loop else Animation.LOOP_NONE
 	_prone_animation_override = anim
-	_update_prone_idle_pause()
+	_update_prone_idle_rate()
 	if player.current_animation != anim:
 		player.play(anim, blend_time)
 
@@ -795,7 +815,7 @@ func begin_external_turn(turn_state: State, playback_speed: float) -> void:
 			if _animation_tree:
 				_animation_tree.active = false
 			_prone_animation_override = clip
-			_update_prone_idle_pause()
+			_update_prone_idle_rate()
 			# Prone lateral crawl and prone turn share authored resources. Blend
 			# into the turn clip so a large-look turn never hard-cuts the head.
 			player.play(clip, PRONE_LOCOMOTION_BLEND_TIME)
@@ -873,8 +893,9 @@ func set_turn_playback_speed(speed: float) -> void:
 	if not animator and _animation_tree:
 		animator = _animation_tree.get_node_or_null(_animation_tree.anim_player) as AnimationPlayer
 	if animator:
-		if _prone_idle_paused:
+		if _prone_idle_rate_applied:
 			_prone_resume_speed = _external_turn_speed
+			animator.speed_scale = _prone_resume_speed * _idle_playback_speed
 		else:
 			animator.speed_scale = _external_turn_speed
 
@@ -891,11 +912,6 @@ func _state_to_animation_name(state: State) -> StringName:
 		State.PRONE_TURN_LEFT: return get_prone_lateral_clip(true)
 		State.PRONE_TURN_RIGHT: return get_prone_lateral_clip(false)
 	return &""
-
-
-func _reset_turn_tracking() -> void:
-	_last_observed_yaw = _player.rotation.y if is_instance_valid(_player) else 0.0
-	_accumulated_turn_yaw = 0.0
 
 
 func _is_turn_state(state: State) -> bool:

@@ -26,9 +26,19 @@ class CameraSpring1D:
 		position += velocity * delta
 		return position
 
+	func update_head_position(delta: float, target: float) -> float:
+		# Stay below the semi-implicit Euler stability limit as ADS raises stiffness.
+		var max_step := 3.2 / maxf(damping + sqrt(damping * damping + 4.0 * maxf(stiffness, 0.0)), 1.0)
+		var steps := maxi(1, ceili(delta / max_step))
+		var step_delta := delta / steps
+		for i in steps:
+			update(step_delta, target)
+		return position
+
 
 # 信号 ────────────────────────────────────────────────────
 signal camera_ready(camera: Camera3D)
+signal ads_blend_changed(blend: float)
 
 
 # 公开属性 ────────────────────────────────────────────────
@@ -131,6 +141,8 @@ var _ragdoll_camera_original_transform: Transform3D = Transform3D.IDENTITY
 var _is_ads: bool = false
 var _ads_progress: float = 0.0
 var _ads_blend: float = 0.0
+var _ads_start_progress: float = 0.0
+var _ads_start_blend: float = 0.0
 var _ads_transition_time: float = 0.25
 var _hip_fov: float = 90.0
 var _ads_fov: float = 60.0
@@ -193,6 +205,11 @@ func _update_spring_params() -> void:
 # ============================================================
 # 摄像机激活与挂载
 # ============================================================
+func activate_model_camera() -> void:
+	_find_camera_nodes()
+	enable_camera()
+
+
 func enable_camera() -> void:
 	_mouse_sensitivity = _camera_config.mouse_sensitivity
 	_max_vertical_angle = _camera_config.max_vertical_angle
@@ -202,12 +219,6 @@ func enable_camera() -> void:
 	_reset_recoil_camera()
 
 	if _ragdoll_skeleton:
-		_ragdoll_skeleton = null
-		_ragdoll_bone_idx = -1
-		_ragdoll_head_bone = null
-		_ragdoll_head_from_physical = Transform3D.IDENTITY
-		_ragdoll_head_conversion_valid = false
-		_ragdoll_head_to_camera_basis = Basis.IDENTITY
 		# 恢复死亡前的真实父节点；部分模型使用自带 Camera3D，并没有 CameraMount。
 		# The live camera is kept under the player so model-root stance offsets do
 		# not move it after the controller has written its global transform.
@@ -218,8 +229,7 @@ func enable_camera() -> void:
 			restore_parent.add_child(_active_camera)
 			_active_camera.transform = _ragdoll_camera_original_transform
 			_active_camera.current = true
-		_ragdoll_camera_original_parent = null
-		_ragdoll_camera_original_transform = Transform3D.IDENTITY
+		_clear_ragdoll_camera_binding()
 		_sync_springs_to_head()
 		return
 
@@ -405,6 +415,19 @@ func _on_model_unloaded() -> void:
 	_bone_attachment = null
 	_sway_pivot = null
 	_eye_anchor = null
+	_clear_ragdoll_camera_binding()
+
+
+func _clear_ragdoll_camera_binding() -> void:
+	_ragdoll_skeleton = null
+	_ragdoll_bone_idx = -1
+	_ragdoll_head_bone = null
+	_ragdoll_physics_active = false
+	_ragdoll_head_from_physical = Transform3D.IDENTITY
+	_ragdoll_head_conversion_valid = false
+	_ragdoll_head_to_camera_basis = Basis.IDENTITY
+	_ragdoll_camera_original_parent = null
+	_ragdoll_camera_original_transform = Transform3D.IDENTITY
 
 
 func _find_camera_nodes() -> void:
@@ -539,21 +562,17 @@ func _process(delta: float) -> void:
 	if not _head_spring_enabled:
 		return
 
+	_update_ads(delta)
 	if _update_prone_roll_head_camera():
-		_update_ads(delta)
 		return
-	if controllable and (
-		not is_instance_valid(_look_controller) or not _look_controller.is_free_look_active()
-	):
-		_sync_moving_body_yaw(delta)
+	if _player.turn_controller:
+		_player.turn_controller.sync_moving_body_yaw(delta)
 
 	# 1. 读取头部在玩家局部空间的位置（弹簧不感知玩家旋转，只过滤动画位移）
 	var head_local := _get_head_local_position()
 
-	# 2. 弹簧低通滤波——ADS 时提高刚度
-	var stiffness_mult: float = 1.0
-	if _is_ads:
-		stiffness_mult += (_camera_config.ads_stiffness_multiplier - 1.0) * _ads_progress
+	# 2. 弹簧低通滤波——刚度与武器姿态使用同一缓动权重。
+	var stiffness_mult := lerpf(1.0, _camera_config.ads_stiffness_multiplier, _ads_blend)
 
 	# 功能性损伤：稳定性低 → 弹簧更软 → 摄像机晃动更多
 	var stability := 1.0
@@ -582,10 +601,10 @@ func _process(delta: float) -> void:
 		_turn_height_locked = false
 
 	var filtered_local := Vector3(
-		_spring_x.update(delta, head_local.x),
+		_spring_x.update_head_position(delta, head_local.x),
 		_turn_height_local_y if _turn_height_locked
-		else _spring_y.update(delta, head_local.y),
-		_spring_z.update(delta, head_local.z)
+		else _spring_y.update_head_position(delta, head_local.y),
+		_spring_z.update_head_position(delta, head_local.z)
 	)
 
 	# 3. 局部空间转全局——玩家旋转正确携带，鼠标转头不触发弹簧。
@@ -595,8 +614,6 @@ func _process(delta: float) -> void:
 		get_view_yaw() + _recoil_yaw_spring.position,
 		_pain_roll - _lean_angle
 	)
-
-	_update_ads(delta)
 
 
 func _should_lock_turn_in_place_height() -> bool:
@@ -667,16 +684,21 @@ func _update_ads(delta: float) -> void:
 	var target: float = 1.0 if _is_ads else 0.0
 	var rate := _aim_config.raise_speed if _is_ads else _aim_config.lower_speed
 	_ads_progress = move_toward(_ads_progress, target,
-		delta * maxf(rate, 0.05) / max(_ads_transition_time, 0.001))
-	# Keep timing deterministic while removing the hard linear start/stop from
-	# the visible weapon and FOV transition.
-	_ads_blend = _smoothstep(_ads_progress)
-	_active_camera.fov = lerp(_hip_fov, _ads_fov, _ads_blend)
+		delta * maxf(rate, 0.05) / maxf(_ads_transition_time, 0.001))
+	if _ads_progress == target:
+		_apply_ads_blend(target)
+		return
+	var transition := inverse_lerp(_ads_start_progress, target, _ads_progress)
+	_apply_ads_blend(lerpf(_ads_start_blend, target, smoothstep(0.0, 1.0, transition)))
 
 
-func _smoothstep(value: float) -> float:
-	var t := clampf(value, 0.0, 1.0)
-	return t * t * (3.0 - 2.0 * t)
+func _apply_ads_blend(blend: float) -> void:
+	var changed := _ads_blend != blend
+	_ads_blend = blend
+	if is_instance_valid(_active_camera):
+		_active_camera.fov = lerpf(_hip_fov, _ads_fov, blend)
+	if changed:
+		ads_blend_changed.emit(blend)
 
 
 func set_aim_config(config: AimConfig) -> void:
@@ -690,6 +712,10 @@ func set_ads_state(
 	center_offset: Vector3,
 	ads_anchor: Node3D = null
 ) -> void:
+	if _is_ads != ads:
+		# A reversal starts a new ease from the currently displayed pose.
+		_ads_start_progress = _ads_progress
+		_ads_start_blend = _ads_blend
 	_is_ads = ads
 	_ads_transition_time = ads_time
 	_ads_fov = zoom_fov if zoom_fov > 0.0 else _hip_fov
@@ -700,9 +726,9 @@ func set_ads_state(
 func reset_weapon_pose_to_hip() -> void:
 	_is_ads = false
 	_ads_progress = 0.0
-	_ads_blend = 0.0
-	if is_instance_valid(_active_camera):
-		_active_camera.fov = _hip_fov
+	_ads_start_progress = 0.0
+	_ads_start_blend = 0.0
+	_apply_ads_blend(0.0)
 	refresh_weapon_pose()
 
 
@@ -966,80 +992,3 @@ func set_ai_view_angles(yaw: float, pitch: float) -> void:
 	_view_yaw = yaw
 	var pitch_limit := _camera_config.max_vertical_angle if _camera_config else 1.4
 	_vertical_angle = clampf(pitch, -pitch_limit, pitch_limit)
-	_body_yaw_blend_remaining = 0.0
-
-
-func _sync_moving_body_yaw(delta: float) -> void:
-	if not is_instance_valid(_player) or not _player.is_on_floor() or not _is_moving():
-		return
-	# Standing/crouched locomotion follows actual horizontal velocity. The spine
-	# aim modifier then carries the remaining view offset into the upper body.
-	# Prone locomotion must pass through the authored turn clip, including while
-	# crawling.
-	if _player.stance_controller and (
-			_player.stance_controller.is_prone()
-			or _player.stance_controller.is_prone_transitioning()
-	):
-		return
-	# Landing keeps horizontal velocity for a few frames. Do not let the
-	# locomotion follow path snap the body before TurnController evaluates the
-	# pending view offset and starts the authored turn clip.
-	if _player.turn_controller and _player.turn_controller.is_turning():
-		return
-	if _player.animation_controller and _player.animation_controller.get_current_state() == PlayerAnimationController.State.LAND:
-		return
-	if is_instance_valid(_look_controller) and _look_controller.is_free_look_active():
-		return
-	if _body_yaw_blend_remaining > 0.0:
-		return
-
-	var movement_config := _player.player_config.movement_config if _player.player_config else null
-	var target_yaw := _get_moving_body_target_yaw(movement_config)
-	var turn_speed_degrees := movement_config.moving_body_turn_speed_degrees \
-		if movement_config else 360.0
-	var max_step := deg_to_rad(maxf(turn_speed_degrees, 0.0)) * maxf(delta, 0.0)
-	var yaw_delta := angle_difference(_player.rotation.y, target_yaw)
-	_player.rotation.y += clampf(yaw_delta, -max_step, max_step)
-
-
-func _get_moving_body_target_yaw(movement_config: MovementConfig = null) -> float:
-	return get_base_view_yaw()
-
-
-var _body_yaw_blend_remaining: float = 0.0
-var _body_yaw_blend_duration: float = 0.0
-var _body_yaw_blend_start: float = 0.0
-var _body_yaw_blend_target: float = 0.0
-
-
-func begin_moving_body_yaw_blend(duration: float) -> void:
-	_body_yaw_blend_duration = maxf(duration, 0.001)
-	_body_yaw_blend_remaining = _body_yaw_blend_duration
-	_body_yaw_blend_start = _player.rotation.y if is_instance_valid(_player) else _view_yaw
-	var movement_config := _player.player_config.movement_config \
-		if is_instance_valid(_player) and _player.player_config else null
-	_body_yaw_blend_target = _get_moving_body_target_yaw(movement_config)
-
-
-func process_moving_body_yaw_blend(delta: float) -> void:
-	if _body_yaw_blend_remaining <= 0.0 or not is_instance_valid(_player):
-		return
-	_body_yaw_blend_remaining = maxf(_body_yaw_blend_remaining - delta, 0.0)
-	var weight := 1.0 - (_body_yaw_blend_remaining / _body_yaw_blend_duration)
-	# Smoothstep keeps angular velocity continuous at both ends and avoids the
-	# large final snap produced by repeatedly lerping from the current yaw.
-	weight = weight * weight * (3.0 - 2.0 * weight)
-	_player.rotation.y = lerp_angle(_body_yaw_blend_start, _body_yaw_blend_target, clampf(weight, 0.0, 1.0))
-	if _body_yaw_blend_remaining <= 0.0:
-		_player.rotation.y = _body_yaw_blend_target
-
-
-func is_body_yaw_blending() -> bool:
-	return _body_yaw_blend_remaining > 0.0
-
-
-func _is_moving() -> bool:
-	if not is_instance_valid(_player):
-		return false
-	var horizontal_velocity := Vector2(_player.velocity.x, _player.velocity.z)
-	return horizontal_velocity.length_squared() > 0.01

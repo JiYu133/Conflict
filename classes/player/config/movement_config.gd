@@ -11,14 +11,12 @@ extends Resource
 @export_group("基础速度")
 ## 行走速度（m/s）
 @export var walk_speed: float = 1.5
-## 奔跑速度（m/s）
+## AI 小跑速度，也是本地步行与疾跑之间的小跑动画参考速度（m/s）
 @export var run_speed: float = 3.5
 ## 冲刺速度（m/s）
 @export var sprint_speed: float = 6.0
 ## 蹲走速度（m/s）
 @export var crouch_speed: float = 1.0
-## 触发冲刺所需的最短按压时长（秒）
-@export var sprint_hold_threshold: float = 0.25
 
 # 物理参数 ────────────────────────────────────────────────────
 @export_group("地面与空中物理")
@@ -85,11 +83,10 @@ extends Resource
 @export_range(0.0, 1.0, 0.01) var turn_constrained_acceleration_ratio: float = 0.25
 ## 原地转身动画切换和身体 yaw 过渡的混合时长（秒）。
 @export_range(0.0, 1.0, 0.01) var turn_transition_time: float = 0.12
-## 移动时身体追随基础视角的最大转向速度（度/秒）。
-## 上半身瞄准由 SpineAimController 独立叠加，因此移动时根节点不再直接跟随视角。
-@export_range(30.0, 1440.0, 10.0) var moving_body_turn_speed_degrees: float = 360.0
-## Deprecated compatibility setting. Lower-body direction comes from movement
-## intent and this threshold no longer changes body yaw.
+## 移动时身体追随水平速度方向的最大转向速度（度/秒）。
+## 较高的转向速度使身体能跟上跑步中的急转方向。
+@export_range(30.0, 1440.0, 10.0) var moving_body_turn_speed_degrees: float = 1080.0
+## 速度与视角方向差超过此值时保持身体朝向视角，确保后退动画正常。
 @export_range(0.0, 180.0, 1.0) var moving_body_velocity_yaw_threshold_degrees: float = 120.0
 
 # 运动手感 ────────────────────────────────────────────────────

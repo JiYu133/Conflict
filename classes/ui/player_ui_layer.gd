@@ -84,6 +84,14 @@ func initialize(
 	_register_radial_wheels()
 
 
+func is_capturing_input() -> bool:
+	return (settings_menu and settings_menu.is_open()) \
+		or (pause_menu and pause_menu.is_open()) \
+		or (weapon_mod_menu and weapon_mod_menu.is_open()) \
+		or (console_system and console_system.is_open()) \
+		or (radial_menu_service and radial_menu_service.is_open())
+
+
 func _create_ui(ui: Node, node_name: String) -> Node:
 	ui.name = node_name
 	add_child(ui)

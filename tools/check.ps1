@@ -120,6 +120,8 @@ if (-not $Quick) {
         'movement_body_yaw_runner',
         'force_integration_runner',
         'force_system_runner',
+        'player_ragdoll_runner',
+        'weapon_reload_runner',
         'medical_system_p4_runner',
         'player_audio_interface_runner'
         'player_components_runner'

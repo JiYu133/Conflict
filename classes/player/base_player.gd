@@ -1,48 +1,39 @@
 class_name BasePlayer
 extends CharacterBody3D
 
-## Override with a LoggerService implementation to inject player logging.
-var _logger: LoggerService = GlobalLogger
+## 玩家实体的组合根，装配组件并协调跨组件的生命周期。
 
 const SETTINGS_SERVICE_SCRIPT := preload("res://classes/services/settings_service.gd")
 const CONTROL_STATE_SCRIPT := preload("res://classes/player/system/player_control_state.gd")
 const DEATH_BLOOD_EFFECT_SCRIPT := preload("res://classes/player/medical/death_blood_effect.gd")
 const WEAPON_DROP_SYSTEM_SCRIPT := preload("res://classes/player/system/weapon_drop_system.gd")
 
-# 在定义玩家对象时绑定给玩家的脚本 同时也要绑定玩家配置文件
+enum Faction { RU, UA, None }
 
-
-# 导出变量
-
+signal died
+signal revived
+signal ai_runtime_ready
 
 @export_group("Configuration")
 @export var player_config: PlayerConfig
 ## AIPlayer 使用的完整 AI 配置包。
 @export var ai_config: AIConfig
-## 旧资源兼容字段；新玩法配置应使用 ai_config。
 
 @export_group("State")
 @export var is_ai_player: bool = false
 @export var ai_player_id: int = -1
 @export var ai_display_name: String = ""
-@export var is_alive: bool = true: # 玩家存活状态设置
+@export var is_alive: bool = true:
 	set(value):
-		if _is_alive == value:
+		if is_alive == value:
 			return
-		_is_alive = value
-		# 外部直接赋值时，状态翻转自动广播信号。
-		# 生命周期状态优先于临时控制权锁，复活时再统一刷新有效控制权。
-		if not _is_alive:
-			if control_state:
-				control_state.set_alive(false)
-			died.emit()
-		else:
-			if control_state:
-				control_state.set_alive(true)
+		is_alive = value
+		if control_state:
+			control_state.set_alive(value)
+		if value:
 			revived.emit()
-	get:
-		return _is_alive
-var _is_alive: bool = true
+		else:
+			died.emit()
 
 @export var controllable: bool = true:
 	set(value):
@@ -50,11 +41,11 @@ var _is_alive: bool = true
 		if control_state:
 			control_state.set_base_enabled(value)
 	get:
-		return control_state.is_controllable() if control_state else (_is_alive and _controllable_fallback)
-@export var faction: Faction = Faction.None # 玩家阵营
-## 布娃娃激活期间为 true，movement controller 据此跳过物理更新
+		return control_state.is_controllable() if control_state else (is_alive and _controllable_fallback)
+@export var faction: Faction = Faction.None
+
+## 从开始切换到布娃娃到恢复角色期间，暂停正常移动。
 var is_ragdolled: bool = false
-var _prone_collision_sampling_pending_frames: int = 0
 
 const CONTROL_LOCK_PAUSE := "pause_menu"
 const CONTROL_LOCK_FREE_CAMERA := "free_camera"
@@ -68,8 +59,8 @@ const CONTROL_LOCK_MEDICAL := "medical_treatment"
 var control_state: PlayerControlState
 var _controllable_fallback: bool = true
 
-
-# 子系统引用
+## 可注入玩家日志实现。
+var _logger: LoggerService = GlobalLogger
 
 var stance_controller: StanceController
 var model_manager: PlayerModelManager
@@ -114,18 +105,8 @@ var _ai_model_load_started: bool = false
 var _ai_runtime_ready: bool = false
 var _ai_test_fire_override: int = -1 # -1=AI control, 0=forced release, 1=forced press
 
-# 信号
 
-
-signal died
-signal revived
-signal ai_runtime_ready
-
-# 玩家阵营枚举
-
-enum Faction { RU, UA, None } 
-
-# 生命周期
+# 初始化与模型加载
 
 func _ready() -> void:
 	_initialize_subsystems()
@@ -165,29 +146,13 @@ func begin_deferred_model_load() -> void:
 
 func is_ai_runtime_ready() -> bool:
 	return _ai_runtime_ready
-	
+
 
 # 子系统初始化
 
-func _require_absent(stage: String, deps: Dictionary) -> void:
-	for key in deps:
-		assert(
-			not is_instance_valid(deps[key]),
-			"[Player 装配顺序] %s 应在本阶段创建「%s」，但它已经存在 —— 该阶段被执行了两次，或被提前。" % [stage, key]
-		)
-
-
-func _require_ready(stage: String, deps: Dictionary) -> void:
-	for key in deps:
-		assert(
-			is_instance_valid(deps[key]),
-			"[Player 装配顺序] %s 需要「%s」已就绪，但当前为空 —— 该阶段被推后，或它依赖的阶段未执行。" % [stage, key]
-		)
-
-
 func _initialize_subsystems() -> void:
 	_logger.info("Player", "Initializing player subsystems.")
-	# 本函数只做调度；每个阶段的依赖声明写在各阶段函数开头（依赖图见上方）。
+	assert(not is_instance_valid(control_state), "Player subsystems are already initialized.")
 	_create_core_subsystems()
 	_initialize_controllers()
 	_initialize_combat_feedback()
@@ -196,21 +161,13 @@ func _initialize_subsystems() -> void:
 
 
 func _create_core_subsystems() -> void:
-	_require_absent("_create_core_subsystems", {
-		"control_state": control_state,
-		"settings_service": settings_service,
-		"model_manager": model_manager,
-		"weapon_manager": weapon_manager,
-		"health_system": health_system,
-	})
-	# 创建子系统
 	control_state = _create_subsystem(CONTROL_STATE_SCRIPT.new(), "ControlState") as PlayerControlState
-	control_state.set_alive(_is_alive)
+	control_state.set_alive(is_alive)
 	control_state.set_base_enabled(_controllable_fallback)
 	settings_service = _create_subsystem(SETTINGS_SERVICE_SCRIPT.new(), "SettingsService")
 	model_manager = _create_subsystem(PlayerModelManager.new(), "ModelManager")
 	look_controller = _create_subsystem(PlayerLookController.new(), "LookController") as PlayerLookController
-	camera_controller = _create_subsystem(PlayerCameraController.new(),"CameraController")
+	camera_controller = _create_subsystem(PlayerCameraController.new(), "CameraController")
 	if not is_ai_player:
 		optic_render_controller = _create_subsystem(OpticRenderController.new(), "OpticRenderController") as OpticRenderController
 	ragdoll_system = _create_subsystem(PlayerRagdollSystem.new(), "RagdollSystem")
@@ -220,7 +177,7 @@ func _create_core_subsystems() -> void:
 	ik_rig = _create_subsystem(IKRig.new(), "IKRig") as IKRig
 	spine_aim_controller = _create_subsystem(SpineAimController.new(), "SpineAimController")
 	if not is_ai_player:
-		lean_controller = PlayerLeanController.new(player_config)
+		lean_controller = PlayerLeanController.new(player_config.lean_config if player_config else null)
 	weapon_manager = _create_subsystem(WeaponManager.new(), "WeaponManager")
 	weapon_presentation_controller = _create_subsystem(WeaponPresentationController.new(), "WeaponPresentationController") as WeaponPresentationController
 	aim_breathing_controller = _create_subsystem(AimBreathingController.new(), "AimBreathingController") as AimBreathingController
@@ -235,24 +192,6 @@ func _create_core_subsystems() -> void:
 
 
 func _initialize_controllers() -> void:
-	_require_ready("_initialize_controllers", {
-		"settings_service": settings_service,
-		"model_manager": model_manager,
-		"look_controller": look_controller,
-		"camera_controller": camera_controller,
-		"stance_controller": stance_controller,
-		"movement_controller": movement_controller,
-		"ik_rig": ik_rig,
-		"weapon_presentation_controller": weapon_presentation_controller,
-		"aim_breathing_controller": aim_breathing_controller,
-		"weapon_obstruction_detector": weapon_obstruction_detector,
-		"animation_controller": animation_controller,
-		"weapon_manager": weapon_manager,
-		"weapon_drop_system": weapon_drop_system,
-		"health_system": health_system,
-		"force_receiver": force_receiver,
-	})
-	# 初始化子系统
 	settings_service.initialize()
 	look_controller.initialize(
 		self,
@@ -276,14 +215,21 @@ func _initialize_controllers() -> void:
 		self,
 		player_config,
 		camera_controller
-		)
+	)
+	turn_controller.initialize(
+		self, look_controller, movement_controller, animation_controller,
+		player_config.movement_config if player_config else null
+	)
 
+	_initialize_weapon_controllers()
+
+
+func _initialize_weapon_controllers() -> void:
 	weapon_presentation_controller.initialize(_get_weapon_presentation_state)
 	var aim_config := player_config.aim_config if player_config else null
 	camera_controller.set_aim_config(aim_config)
 	aim_breathing_controller.initialize(aim_config, _get_aim_breathing_state)
-	aim_breathing_controller.idle_pause_changed.connect(animation_controller.set_idle_paused)
-	# Read the new camera blend before animation evaluates and IK samples it.
+	camera_controller.ads_blend_changed.connect(animation_controller.set_ads_idle_blend)
 	aim_breathing_controller.process_priority = -10
 	weapon_manager.weapon_changed.connect(weapon_presentation_controller.bind_weapon)
 	camera_controller.set_weapon_presentation_controller(weapon_presentation_controller)
@@ -291,8 +237,7 @@ func _initialize_controllers() -> void:
 		weapon_presentation_controller.get_obstruction_probe_radius)
 	weapon_obstruction_detector.obstruction_changed.connect(weapon_presentation_controller.set_obstruction_target)
 	weapon_manager.set_fire_gate(_is_weapon_path_clear)
-	# Camera reads look input first; the skeleton arm stage then advances weapon
-	# springs using the animation pose before either hand modifies the bones.
+	# Advance ADS before animation and weapon presentation read the blend.
 	camera_controller.process_priority = -20
 	if optic_render_controller:
 		optic_render_controller.process_priority = 100
@@ -302,8 +247,7 @@ func _initialize_controllers() -> void:
 		model_manager,
 		player_config.ik_config if player_config else null,
 		weapon_presentation_controller
-		)
-
+	)
 
 	weapon_manager.set_camera_controller(camera_controller)
 	weapon_manager.set_settings_service(settings_service)
@@ -312,31 +256,14 @@ func _initialize_controllers() -> void:
 		ik_rig.arms_processed.connect(optic_render_controller.refresh_render)
 	weapon_drop_system.initialize(self, weapon_manager)
 
+
+func _initialize_combat_feedback() -> void:
 	health_system.initialize(
 		self,
 		player_config.health_config if player_config else null
-		)
-	# 力系统只做姿态叠加与冲量缓存，不参与伤害判定。
-	force_receiver.initialize(
-		self,
-		player_config.force_config if player_config else null
-		)
+	)
+	force_receiver.initialize(self, player_config.force_config if player_config else null)
 
-
-func _initialize_combat_feedback() -> void:
-	_require_ready("_initialize_combat_feedback", {
-		"settings_service": settings_service,
-		"health_system": health_system,
-		"stamina_system": stamina_system,
-		"audio_controller": audio_controller,
-		"movement_controller": movement_controller,
-		"collision_controller": collision_controller,
-	})
-	_require_absent("_initialize_combat_feedback", {
-		"death_blood_effect": death_blood_effect,
-		"combat_effects": combat_effects,
-		"weapon_feedback": weapon_feedback,
-	})
 	var movement_config := (
 		player_config.movement_config
 		if player_config and player_config.movement_config
@@ -369,66 +296,52 @@ func _initialize_combat_feedback() -> void:
 
 
 func _create_ui_subsystems() -> void:
-	_require_ready("_create_ui_subsystems", {
-		"settings_service": settings_service,
-		"weapon_manager": weapon_manager,
-	})
-	_require_absent("_create_ui_subsystems", {
-		"ui_layer": ui_layer,
-		"medical_treatment_component": medical_treatment_component,
-	})
-	# 仅非 AI 的本地玩家：屏幕效果、医疗治疗组件、自由相机仍由玩家核心创建；
-	# 全部「具体界面」（HUD / 菜单 / 控制台 / 径向菜单）交给 UI 层，玩家核心不碰界面类型。
-	if not is_ai_player:
-		screen_effects = _create_subsystem(PlayerScreenEffects.new(), "ScreenEffects")
-		screen_effects.initialize(self, settings_service)
+	if is_ai_player:
+		return
+	screen_effects = _create_subsystem(PlayerScreenEffects.new(), "ScreenEffects")
+	screen_effects.initialize(self, settings_service)
 
-		# 医疗治疗组件：节点名 "MedicalTreatment" 被 encounter_prototype 按路径读取，须留在玩家下。
-		medical_treatment_component = _create_subsystem(preload("res://classes/encounter/medical_treatment_component.gd").new(), "MedicalTreatment") as MedicalTreatmentComponent
-		medical_treatment_component.initialize(self)
+	# 医疗治疗组件：节点名 "MedicalTreatment" 被 encounter_prototype 按路径读取，须留在玩家下。
+	medical_treatment_component = _create_subsystem(preload("res://classes/encounter/medical_treatment_component.gd").new(), "MedicalTreatment") as MedicalTreatmentComponent
+	medical_treatment_component.initialize(self)
 
-		# UI 层：自己创建并持有 HUD / 设置 / 暂停 / 改装 / 控制台，并注册径向菜单轮盘。
-		# 依赖显式注入；玩家核心只把产物引用回填到自己的字段上
-		# （这些字段被 console_system、medical_debug_hud 等按名读取，必须保留）。
-		ui_layer = _create_subsystem(PlayerUILayer.new(), "UILayer") as PlayerUILayer
-		ui_layer.initialize(self, settings_service, weapon_manager, medical_treatment_component)
-		settings_menu = ui_layer.settings_menu
-		pause_menu = ui_layer.pause_menu
-		weapon_mod_menu = ui_layer.weapon_mod_menu
-		console_system = ui_layer.console_system
-		radial_menu_service = ui_layer.radial_menu_service
+	# UI 层：自己创建并持有 HUD / 设置 / 暂停 / 改装 / 控制台，并注册径向菜单轮盘。
+	# 依赖显式注入；玩家核心只把产物引用回填到自己的字段上
+	# （这些字段被 console_system、medical_debug_hud 等按名读取，必须保留）。
+	ui_layer = _create_subsystem(PlayerUILayer.new(), "UILayer") as PlayerUILayer
+	ui_layer.initialize(self, settings_service, weapon_manager, medical_treatment_component)
+	settings_menu = ui_layer.settings_menu
+	pause_menu = ui_layer.pause_menu
+	weapon_mod_menu = ui_layer.weapon_mod_menu
+	console_system = ui_layer.console_system
+	radial_menu_service = ui_layer.radial_menu_service
 
-		if OS.is_debug_build():
-			free_camera_controller = _create_subsystem(FreeCameraController.new(), "FreeCameraController") as FreeCameraController
+	if OS.is_debug_build():
+		free_camera_controller = _create_subsystem(FreeCameraController.new(), "FreeCameraController") as FreeCameraController
 
 
-func _create_subsystem(subsystem: Node, node_name: String) -> Node: # 创建子系统
+func _create_subsystem(subsystem: Node, node_name: String) -> Node:
 	subsystem.name = node_name
 	add_child(subsystem)
 	return subsystem
 
+
 func _connect_signals() -> void:
-	_require_ready("_connect_signals", {
-		"model_manager": model_manager,
-		"weapon_manager": weapon_manager,
-		"stance_controller": stance_controller,
-		"collision_controller": collision_controller,
-		"movement_controller": movement_controller,
-		"stamina_system": stamina_system,
-		"health_system": health_system,
-		"force_receiver": force_receiver,
-		"weapon_feedback": weapon_feedback,
-	})
 	model_manager.model_loaded.connect(_on_model_loaded)
+	model_manager.model_unloaded.connect(turn_controller.cancel_turn_and_blend)
+	if not is_ai_player:
+		ragdoll_system.ragdoll_physics_started.connect(camera_controller.on_ragdoll_physics_started)
 	weapon_manager.weapon_changed.connect(weapon_feedback.on_weapon_changed)
 	weapon_manager.weapon_stats_changed.connect(weapon_feedback.sync_carry_weight_to_stamina)
-	# 连接姿态变化信号
-	stance_controller.stance_changed.connect(_on_stance_changed)
-	stance_controller.prone_geometry_changed.connect(_on_prone_geometry_changed)
+	stance_controller.stance_changed.connect(movement_controller.apply_stance_value)
+	stance_controller.stance_target_changed.connect(movement_controller.apply_stance_value)
+	stance_controller.stance_changed.connect(camera_controller.apply_stance_value)
+	stance_controller.stance_changed.connect(_sync_pose_geometry.unbind(1))
+	stance_controller.prone_geometry_changed.connect(_sync_pose_geometry.unbind(1))
 	stance_controller.prone_transition_changed.connect(_on_prone_transition_changed)
-	collision_controller.transition_blocked.connect(_on_collision_transition_blocked)
-	# Sprint 开始时强制取消 ADS，并同步 IK 状态
-	movement_controller.started_sprinting.connect(_on_started_sprinting)
+	collision_controller.transition_blocked.connect(stance_controller.reject_collision_transition)
+	weapon_manager.aim_input_requested.connect(_request_aim)
+	movement_controller.started_sprinting.connect(weapon_manager.on_owner_started_sprinting)
 	# 运动状态 → 体力消耗
 	movement_controller.started_sprinting.connect(stamina_system.on_started_sprinting)
 	movement_controller.stopped_sprinting.connect(stamina_system.on_stopped_sprinting)
@@ -437,10 +350,7 @@ func _connect_signals() -> void:
 	movement_controller.jumped.connect(stamina_system.on_jumped)
 	# 体力耗尽 → 根据配置强制退出冲刺和奔跑
 	stamina_system.became_exhausted.connect(func():
-		if movement_controller.is_sprinting():
-			movement_controller._exit_sprint()
-		if stamina_system._config.exhausted_disable_run and movement_controller.is_running():
-			movement_controller._exit_run()
+		movement_controller.on_stamina_exhausted(stamina_system.stops_running_when_exhausted())
 	)
 	if screen_effects:
 		health_system.damage_taken.connect(screen_effects._on_damage_taken)
@@ -452,50 +362,33 @@ func _connect_signals() -> void:
 	_logger.debug("Player", "Signals have been connected. ")
 
 
-func _on_model_loaded(_model: Node3D) -> void:
-	# 模型接入装配管线：按「布娃娃 → 挂模型 → 动画/控制器 → 骨骼相关 → 相机 → 武器挂点 → 初始武器」
-	# 的顺序分步执行。原先这是一个 87 行的单体函数，拆开后每一步都能单独读懂与定位。
+func _on_model_loaded(model: Node3D) -> void:
 	var weapon_mount := model_manager.find_node_by_names(["WeaponMount"], "Node3D") as Node3D
-	_setup_ragdoll(weapon_mount)
-	_attach_model_to_player(_model)
-	_activate_animation_and_controllers()
-	_bind_skeleton_systems()
-	_setup_camera_activation(_model)
-	_setup_weapon_mount(weapon_mount, _model)
-	_equip_starting_weapon()
-	if OS.is_debug_build() and free_camera_controller:
-		free_camera_controller.initialize(self, camera_controller)
-
-
-## 初始化布娃娃系统（需要骨骼、动画系统及配置）
-
-
-func _setup_ragdoll(weapon_mount: Node3D) -> void:
 	ragdoll_system.initialize(
 		model_manager.skeleton,
 		model_manager.animator,
 		model_manager.animation_tree,
 		player_config.ragdoll_config if player_config else null,
-		weapon_mount
+		weapon_mount,
+		not is_ai_player
 	)
 
-
-## 将模型从 ModelManager 移到自己身下，确保变换跟随。
-## 必须在 animation_controller.initialize() 之前完成，
-## 否则动画状态机可能在模型离开场景树时初始化，重挂载后状态会丢失。
-
-
-func _attach_model_to_player(model: Node3D) -> void:
-	if model.get_parent():
-		model.get_parent().remove_child(model)
-	add_child(model)
-	# 模型面朝 +Z 时需旋转 180° 对齐角色朝向（-Z = forward）
+	# 模型朝向 +Z，角色默认朝向 -Z。
 	model.rotation.y = PI
 	_sync_pose_geometry()
-
-
-## 模型就位后再启用动画组件并初始化控制器。Bot 没有本地相机来间接驱动
-## 模型动画，因此必须在读取 playback 和进入 Idle 前显式启用它们。
+	_activate_animation_and_controllers()
+	_bind_skeleton_systems()
+	if is_ai_player:
+		model_manager.configure_world_visuals()
+	else:
+		camera_controller.activate_model_camera()
+	_setup_weapon_mount(weapon_mount, model)
+	_equip_starting_weapon()
+	if free_camera_controller:
+		free_camera_controller.initialize(self, camera_controller)
+	if is_ragdolled:
+		_bind_ragdoll_camera()
+		ragdoll_system.enable_deferred()
 
 
 func _activate_animation_and_controllers() -> void:
@@ -504,7 +397,6 @@ func _activate_animation_and_controllers() -> void:
 	if is_instance_valid(model_manager.animation_tree):
 		model_manager.animation_tree.active = true
 	animation_controller.initialize(self, movement_controller, model_manager, player_config)
-	turn_controller.initialize(self, camera_controller, movement_controller, animation_controller, player_config.movement_config if player_config else null)
 	var spine_config := player_config.spine_aim_config if player_config else null
 	var post_aim_pose := Callable()
 	if lean_controller and is_instance_valid(model_manager.skeleton):
@@ -539,28 +431,7 @@ func _bind_skeleton_systems() -> void:
 	ik_rig.bind_skeleton(model_manager.skeleton)
 
 
-## 本地玩家：直接启用相机。
-## Bot：保留模型层级里的 authored 相机节点（动画/附件路径可能依赖它们），
-## 但绝不允许它们成为活动的 bot 相机。
-
-
-func _setup_camera_activation(model: Node3D) -> void:
-	if not is_ai_player:
-		camera_controller._find_camera_nodes()
-		camera_controller.enable_camera()
-		return
-	for camera_node in model.find_children("*", "Camera3D", true, false):
-		var model_camera := camera_node as Camera3D
-		if model_camera:
-			model_camera.current = false
-			model_camera.process_mode = Node.PROCESS_MODE_DISABLED
-	_configure_bot_visuals(model)
-
-
-## 绑定武器挂点。WeaponMount 只作为动画姿态来源，真正的武器挂在独立骨架上，
-## 让双手都能向握把求解，避免旧的「右手→武器→右手」反馈环。
-
-
+## WeaponMount 提供动画姿态，IK 在独立的武器骨架上求解握把。
 func _setup_weapon_mount(weapon_mount: Node3D, model: Node3D) -> void:
 	if not weapon_mount:
 		_logger.error("Player", "Cannot find any weapon mount,the weapon will be not visible.")
@@ -619,64 +490,29 @@ func _mark_ai_runtime_ready() -> void:
 	ai_runtime_ready.emit()
 
 
-## Bot 没有第一人称相机，模型的所有网格都必须能被世界相机看到。
-## 人物资源中的头部通常位于 layer 2，用于避开本地相机；保留该层并补上 layer 1。
-func _configure_bot_visuals(model: Node3D) -> void:
-	if not is_instance_valid(model):
-		return
-	model.visible = true
-	for mesh_node in model.find_children("*", "MeshInstance3D", true, false):
-		var mesh := mesh_node as MeshInstance3D
-		if not mesh or _is_medical_debug_mesh(mesh, model):
-			continue
-		mesh.visible = true
-		# 第一人称资源的头部通常使用 SHADOWS_ONLY，避免遮挡本地相机；
-		# bot 没有本地相机，因此需要在运行时恢复正常渲染。
-		if (mesh.layers & 2) != 0:
-			mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
-		mesh.layers = mesh.layers | 1
-
-
-func _is_medical_debug_mesh(mesh: MeshInstance3D, model: Node3D) -> bool:
-	var ancestor := mesh.get_parent()
-	while ancestor and ancestor != model:
-		if ancestor is BodyHitbox:
-			return true
-		ancestor = ancestor.get_parent()
-	return false
-
-# 公共API
-
-## Distribute one weapon recoil wrench over the active stock and hand contacts.
-func apply_weapon_recoil(weapon: BaseWeapon, recoil_data: Dictionary) -> void:
-	if is_ragdolled:
-		return
-	weapon_feedback.apply_recoil(weapon, recoil_data)
-
+# 输入与逐帧更新
 
 func _process(delta: float) -> void:
 	# AIPlayers are never `controllable` (no local input) but still aim through
 	# the AI bridge, so only a non-controllable human loses ADS here.
 	if weapon_manager and weapon_manager.is_aiming and (not is_alive or not (controllable or is_ai_player)):
 		weapon_manager.cancel_aiming()
-	var stance_geometry_settled := not stance_controller \
-			or not stance_controller.is_stance_transitioning()
-	if _prone_collision_sampling_pending_frames > 0 \
-			and stance_controller \
-			and not stance_controller.is_prone_transitioning() \
-			and stance_geometry_settled:
-		_prone_collision_sampling_pending_frames -= 1
-		if _prone_collision_sampling_pending_frames == 0 and collision_controller:
-			collision_controller.set_envelope_sampling_enabled(true)
+	var prone_transitioning := stance_controller.is_prone_transitioning()
+	collision_controller.update_envelope_sampling(
+		not prone_transitioning and not stance_controller.is_stance_transitioning()
+	)
 	var procedural_animation_active := is_alive and not is_ragdolled
-	var prone := stance_controller and (stance_controller.is_prone() or stance_controller.is_prone_transitioning())
+	var prone := stance_controller.is_prone() or prone_transitioning
 	if lean_controller:
-		var can_lean := _can_lean()
-		if not can_lean and not is_zero_approx(lean_controller.applied_angle):
+		if procedural_animation_active and not prone:
+			lean_controller.update(delta, _can_lean())
+		else:
+			lean_controller.reset()
 			camera_controller.apply_lean_pose(0.0)
-		lean_controller.update(delta, can_lean)
 	if prone:
-		_sync_prone_mesh_floor_offset()
+		model_manager.apply_stance_geometry(
+			stance_controller.get_stance_value(), stance_controller.get_prone_geometry_blend()
+		)
 	# Prone clips own the spine and lower body, but the left hand must continue
 	# following the weapon grip or the full-body clip lets it release the rifle.
 	spine_aim_controller.process_aim(delta, procedural_animation_active and not prone)
@@ -687,156 +523,22 @@ func _process(delta: float) -> void:
 	ik_rig.update(delta, procedural_animation_active, prone, movement_controller.is_sprinting())
 
 
-func _sync_prone_mesh_floor_offset() -> void:
-	if not model_manager or not player_config or not player_config.movement_config:
-		return
-	var config := player_config.movement_config
-	var stance_value := stance_controller.get_stance_value() if stance_controller else 0.0
-	var prone_blend := stance_controller.get_prone_geometry_blend() if stance_controller else 0.0
-	var non_prone_model_y := lerpf(config.model_y_offset, config.crouch_y_offset, stance_value)
-	var target_offset := lerpf(non_prone_model_y, config.prone_model_y_offset, prone_blend)
-	# Keep one mesh-root reference for every prone locomotion clip. Per-frame
-	# hitbox bounds vary with the animation and would move the head-mounted
-	# camera when idle/forward/lateral clips cross-fade.
-	model_manager.set_model_vertical_offset(target_offset)
-
-
 func _input(event: InputEvent) -> void:
-	# 任一界面（暂停 / 设置 / 改装 / 控制台 / 径向菜单）打开时，本地玩家让出全部输入。
-	if _is_ui_capturing_input():
+	if not _can_use_local_input():
 		return
 	if lean_controller and _can_lean():
 		lean_controller.handle_input(event)
-	_handle_gameplay_input(event)
-	if not OS.is_debug_build():
-		return
-	_handle_debug_action_input(event)
-	_handle_debug_key_input(event)
+	weapon_manager.handle_input(event)
 
 
-## 有界面正在独占输入时不响应玩家输入。
-
-
-func _is_ui_capturing_input() -> bool:
-	return (settings_menu and settings_menu.is_open()) \
-			or (pause_menu and pause_menu.is_open()) \
-			or (weapon_mod_menu and weapon_mod_menu.is_open()) \
-			or (console_system and console_system.is_open()) \
-			or (radial_menu_service and radial_menu_service.is_open())
+func _can_use_local_input() -> bool:
+	return not is_ai_player and is_alive and controllable and not (ui_layer and ui_layer.is_capturing_input())
 
 
 func _can_lean() -> bool:
-	return not is_ai_player and is_alive and controllable and not is_ragdolled \
-		and not _is_ui_capturing_input() and not stance_controller.is_prone() \
-		and not stance_controller.is_prone_transitioning() and not movement_controller.is_sprinting()
-
-
-## 正式玩法输入：瞄准 / 换弹 / 开火 / 排障。
-
-
-func _handle_gameplay_input(event: InputEvent) -> void:
-	if not (is_alive and controllable):
-		return
-	# 瞄准：按住与切换模式共享同一个可重绑定动作。
-	if event.is_action_pressed("aim"):
-		var ads_mode := String(settings_service.get_value("controls/ads_input_mode", "hold"))
-		_request_aim(not weapon_manager.is_aiming if ads_mode == "toggle" else true)
-	elif event.is_action_released("aim") \
-			and String(settings_service.get_value("controls/ads_input_mode", "hold")) == "hold":
-		_request_aim(false)
-	# 换弹
-	if event.is_action_pressed("reload"):
-		weapon_manager.reload()
-	# 开火
-	if event.is_action_pressed("fire"):
-		weapon_manager.press_trigger()
-	if event.is_action_released("fire"):
-		weapon_manager.release_trigger()
-	# 排障
-	if event.is_action_pressed("clear_malfunction"):
-		weapon_manager.attempt_malfunction_clearance()
-
-
-## Debug 构建专属：可重绑定动作触发的调试开关（自由相机 / 调试复活 / 改装界面）。
-
-
-func _handle_debug_action_input(event: InputEvent) -> void:
-	# 调试复活（默认 G）：与 R 分开，把 R 留给正式换弹
-	if event.is_action_pressed("debug_revive"):
-		if not is_alive:
-			revive()
-		_debug_refill_ammo()
-	# 改装界面（debug 临时入口，默认 N，可在设置中改绑）
-	if event.is_action_pressed("weapon_mod_menu"):
-		if weapon_mod_menu:
-			weapon_mod_menu.toggle()
-
-
-## Debug 构建专属：裸键位调试动作。
-
-
-func _handle_debug_key_input(event: InputEvent) -> void:
-	if not (event is InputEventKey and event.pressed and not event.echo):
-		return
-	match event.keycode:
-		# 受伤镜头效果调试：不写入医疗状态，只复用正式的 damage_taken 表现路径。
-		KEY_P:
-			_debug_trigger_pain_feedback(global_transform.basis.x)
-		KEY_O:
-			_debug_trigger_pain_feedback(-global_transform.basis.x)
-		KEY_T:
-			if free_camera_controller:
-				free_camera_controller.debug_shoot(MedicalEnums.BodyPartId.TORSO)
-		KEY_I:
-			if free_camera_controller:
-				free_camera_controller.debug_shoot(MedicalEnums.BodyPartId.HEAD)
-		KEY_U:
-			if free_camera_controller:
-				free_camera_controller.debug_shoot_explosion()
-		KEY_R:
-			# R = 换弹（已走正式分段换弹流程）。
-			# 备弹耗尽时补满，方便持续测试；正式流程上线后删掉这个兜底即可。
-			if weapon_manager and weapon_manager.current_weapon:
-				var weapon = weapon_manager.current_weapon
-				if weapon.get_reserve_ammo_count() <= 0:
-					_debug_refill_ammo()
-				else:
-					weapon_manager.reload()
-
-
-## 径向菜单「内容构建 + 轮盘注册」已整体下移到 UI 层：
-## classes/ui/player_ui_layer.gd（_register_radial_wheels / _get_*_wheel_options / _issue_squad_command）。
-## 玩家核心不再持有任何轮盘内容或回调构造逻辑。
-
-
-## 调试用弹药重置：补满当前武器全部弹匣并上膛
-
-
-func _debug_refill_ammo() -> void:
-	var weapon = weapon_manager.current_weapon if weapon_manager else null
-	if weapon:
-		weapon.debug_refill_ammo()
-
-
-## ConsoleSystem 使用的稳定调试接口；内部实现仍与原有调试入口共用。
-func debug_refill_ammo() -> void:
-	_debug_refill_ammo()
-
-
-## Debug-only 受击镜头测试：通过正式 screen effect 回调触发，避免改写血量或伤口。
-func _debug_trigger_pain_feedback(world_direction: Vector3) -> void:
-	if not screen_effects or not is_alive or not controllable:
-		return
-	var info := DamageInfo.new()
-	info.amount = 600.0
-	info.body_part = MedicalEnums.BodyPartId.TORSO
-	info.direction = world_direction.normalized()
-	screen_effects._on_damage_taken(info)
-
-
-func _on_started_sprinting() -> void:
-	weapon_manager.release_trigger()
-	weapon_manager.cancel_aiming()
+	return _can_use_local_input() and not is_ragdolled \
+		and not stance_controller.is_prone_or_transitioning() \
+		and not movement_controller.is_running() and not movement_controller.is_sprinting()
 
 
 func _request_aim(enabled: bool) -> void:
@@ -845,74 +547,21 @@ func _request_aim(enabled: bool) -> void:
 	weapon_manager.set_aiming(enabled)
 
 
-func _on_stance_changed(value: float) -> void:
-	"""协调所有受姿态影响的子系统"""
-	if movement_controller:
-		movement_controller.apply_stance_value(value)
-	if camera_controller:
-		camera_controller.apply_stance_value(value)
+func _on_prone_transition_changed(active: bool) -> void:
+	collision_controller.on_prone_transition_changed(active, stance_controller.is_prone())
 	_sync_pose_geometry()
 
 
-func _on_prone_geometry_changed(_blend: float) -> void:
-	_sync_pose_geometry()
-
-
-func _on_prone_transition_changed(_active: bool) -> void:
-	if collision_controller:
-		if _active:
-			_prone_collision_sampling_pending_frames = 0
-			collision_controller.set_envelope_sampling_enabled(false)
-		elif stance_controller and stance_controller.is_prone():
-			# Keep the prone capsule on the same authored fallback path used by
-			# crouch. Re-enabling animation-envelope fitting while prone would let
-			# an idle/roll pose replace the interpolated target and move the body
-			# root, which is visible immediately through the head-mounted camera.
-			_prone_collision_sampling_pending_frames = 0
-			collision_controller.set_envelope_sampling_enabled(false)
-		else:
-			# AnimationPlayer applies the post-transition clip on the next frame.
-			# Keep envelope fitting disabled until that pose is visible, otherwise
-			# the old prone skeleton is sampled as the new standing state begins.
-			_prone_collision_sampling_pending_frames = 2
-	_sync_pose_geometry()
-
-
-## Collision owns world-clearance policy; stance owns pose state. BasePlayer is
-## the only place that translates the value-only rejection signal between them.
-func _on_collision_transition_blocked() -> void:
-	if stance_controller:
-		stance_controller.reject_collision_transition()
-
-
-## BasePlayer is the composition root for pose presentation. Components receive
-## primitive values through public interfaces and never retain one another.
 func _sync_pose_geometry() -> void:
 	if not player_config or not player_config.movement_config:
 		return
-	var config := player_config.movement_config
-	var stance_value := stance_controller.get_stance_value() if stance_controller else 0.0
-	var prone_blend := stance_controller.get_prone_geometry_blend() if stance_controller else 0.0
-	var non_prone_height := lerpf(
-		config.collision_shape_height,
-		config.crouch_capsule_height,
-		stance_value
-	)
-	var fallback_height := lerpf(non_prone_height, config.prone_capsule_height, prone_blend)
-	var non_prone_center := config.collision_shape_y_offset \
-		+ (non_prone_height - config.collision_shape_height) * 0.5
-	var fallback_center_y := lerpf(
-		non_prone_center,
-		config.prone_collision_y_offset,
-		prone_blend
-	)
-	if collision_controller:
-		collision_controller.set_fallback_geometry(fallback_height, fallback_center_y)
-	var non_prone_model_y := lerpf(config.model_y_offset, config.crouch_y_offset, stance_value)
-	var model_y := lerpf(non_prone_model_y, config.prone_model_y_offset, prone_blend)
-	if model_manager:
-		model_manager.set_model_vertical_offset(model_y)
+	var stance := stance_controller.get_stance_value()
+	var prone_blend := stance_controller.get_prone_geometry_blend()
+	collision_controller.apply_stance_geometry(stance, prone_blend)
+	model_manager.apply_stance_geometry(stance, prone_blend)
 
+
+# 生命周期
 
 func go_unconscious(
 	impact_direction: Vector3 = Vector3.ZERO,
@@ -932,6 +581,21 @@ func go_unconscious(
 	if screen_effects:
 		screen_effects.trigger_unconscious_blur()
 	_logger.info("Player", get_parent().name + " fell unconscious")
+
+
+func regain_consciousness() -> void:
+	if not is_alive or not has_control_lock(CONTROL_LOCK_UNCONSCIOUS):
+		return
+	_restore_body_from_ragdoll()
+	animation_controller.resume_locomotion()
+	release_control_lock(CONTROL_LOCK_UNCONSCIOUS)
+	if not is_ai_player:
+		set_controllable(true)
+		camera_controller.enable_camera()
+	collision_controller.set_body_collision_enabled(true)
+	if screen_effects:
+		screen_effects.clear_death_blur()
+	_logger.info("Player", get_parent().name + " regained consciousness")
 
 
 func die(
@@ -968,6 +632,8 @@ func _activate_ragdoll(
 	impact_damage_type: MedicalEnums.DamageType = MedicalEnums.DamageType.BULLET,
 	inherited_velocity: Vector3 = Vector3.ZERO
 ) -> void:
+	if is_ragdolled:
+		return
 	if free_camera_controller:
 		free_camera_controller.force_exit()
 	if camera_controller:
@@ -979,53 +645,54 @@ func _activate_ragdoll(
 	ik_rig.update(0.0, false, false, false)
 	velocity = Vector3.ZERO
 	clear_ai_player_test_fire()
-	_set_collision_enabled(false)
+	collision_controller.set_body_collision_enabled(false)
 	# 轻微上移玩家原点，给物理骨骼初始位置留出与地面的间隙，
 	# 防止 Jolt 检测到初始穿插后将骨骼向下弹出
 	global_position.y += 0.05
-	if not is_ai_player and camera_controller:
-		camera_controller.disable_camera(model_manager.skeleton)
-		camera_controller.set_ragdoll_camera_shake(true)
-		if not ragdoll_system.ragdoll_physics_started.is_connected(camera_controller.on_ragdoll_physics_started):
-			ragdoll_system.ragdoll_physics_started.connect(camera_controller.on_ragdoll_physics_started, CONNECT_ONE_SHOT)
-	ragdoll_system.enable.call_deferred(
+	_bind_ragdoll_camera()
+	ragdoll_system.enable_deferred(
 		death_type, impact_direction,
 		impact_energy_j, impact_mass_kg, impact_damage_type, inherited_velocity
 	)
+
+
+func _bind_ragdoll_camera() -> void:
+	if not is_ai_player and camera_controller:
+		camera_controller.disable_camera(model_manager.skeleton)
+		camera_controller.set_ragdoll_camera_shake(true)
+
 
 func revive() -> void:
 	if is_alive:
 		return
 
-	# 记录当前位置，ragdoll_system.disable() 会重置骨骼位置
-	var revive_position := global_position
-
-	# 先恢复所有运行时组件，再广播 revived。否则监听者会在布娃娃仍处于
-	# active 状态时重建碰撞体/动画，复活后的第一帧可能再次被控制流程拦截。
-	ragdoll_system.disable()
-	is_ragdolled = false
+	# revived 的监听者需要已恢复的碰撞和动画。
+	_restore_body_from_ragdoll()
 	velocity = Vector3.ZERO
-
-	# 恢复到死亡时的位置
-	global_position = revive_position
-
 	if not is_ai_player:
 		camera_controller.enable_camera()
-	# 恢复玩家碰撞体
-	_set_collision_enabled(true)
-
+	collision_controller.set_body_collision_enabled(true)
 	if screen_effects:
 		screen_effects.clear_death_blur()
 
-	# 清理仅属于昏迷生命周期的锁；菜单等外部组件的锁由其自身释放。
 	release_control_lock(CONTROL_LOCK_UNCONSCIOUS)
-	# 复活后不保留旧受力与旧冲量，避免下一帧姿态突变或误用死亡前的动量。
-	if force_receiver:
-		force_receiver.clear_forces()
-		force_receiver.clear_pending_impulse()
+	_clear_forces_for_spawn()
 	is_alive = true
 
 	_logger.info("Player", "Player " + get_parent().name + "has revived.")
+
+
+func _restore_body_from_ragdoll() -> void:
+	var position_before_restore := global_position
+	ragdoll_system.disable()
+	is_ragdolled = false
+	global_position = position_before_restore
+
+
+func _clear_forces_for_spawn() -> void:
+	if force_receiver:
+		force_receiver.clear_forces()
+		force_receiver.clear_pending_impulse()
 
 
 ## 初始化遭遇战出生状态，清理死亡、昏迷、布娃娃和控制锁残留。
@@ -1035,19 +702,16 @@ func prepare_for_encounter_spawn(spawn_transform: Transform3D) -> void:
 	elif health_system:
 		health_system.reset_for_spawn()
 
-	if ragdoll_system and is_ragdolled:
-		ragdoll_system.disable()
-	is_ragdolled = false
-	# 重生同样不继承上一局的受力与冲量。
-	if force_receiver:
-		force_receiver.clear_forces()
-		force_receiver.clear_pending_impulse()
+	if is_ragdolled:
+		_restore_body_from_ragdoll()
+		animation_controller.resume_locomotion()
+	_clear_forces_for_spawn()
 	velocity = Vector3.ZERO
 	clear_ai_motion()
 	clear_ai_input()
 	if movement_controller:
 		movement_controller.clear_locomotion_state()
-	_set_collision_enabled(true)
+	collision_controller.set_body_collision_enabled(true)
 
 	_controllable_fallback = true
 	if control_state:
@@ -1064,6 +728,8 @@ func prepare_for_encounter_spawn(spawn_transform: Transform3D) -> void:
 func set_controllable(enabled: bool) -> void:
 	controllable = enabled
 	_logger.info("Player", "Controller of player " + get_parent().name + " has been" + ("ENABLED" if enabled else "DISABLED"))
+
+# AI 输入接口
 
 ## Debug-only Bot motion bridge. The actual movement remains in the normal
 ## CharacterBody3D movement controller and is therefore visible to ragdoll.
@@ -1176,18 +842,16 @@ func clear_ai_motion() -> void:
 		movement_controller.clear_ai_motion()
 
 
+# 控制权接口
+
 ## 由需要临时接管输入的组件持有独立锁，避免互相覆盖控制状态。
 func acquire_control_lock(owner: String) -> void:
-	if owner.is_empty():
-		return
 	if control_state:
 		control_state.acquire_lock(owner)
 
 
 ## 释放指定组件的输入锁，不影响其他锁或玩家生命周期状态。
 func release_control_lock(owner: String) -> void:
-	if owner.is_empty():
-		return
 	if control_state:
 		control_state.release_lock(owner)
 
@@ -1207,15 +871,22 @@ func release_mouse_mode(owner: String) -> void:
 
 
 # Mod热重载
-		
+func reload_model() -> void:
+	if player_config and player_config.model_scene:
+		model_manager.load_model(player_config)
 
-# 切换所有 CollisionShape3D 子节点的启用状态
-# 布娃娃激活时需禁用，防止物理骨骼与自身碰撞体冲突
-func _set_collision_enabled(enabled: bool) -> void:
-	for child in get_children():
-		if child is CollisionShape3D:
-			child.disabled = not enabled
+## Distribute one weapon recoil wrench over the active stock and hand contacts.
+func apply_weapon_recoil(weapon: BaseWeapon, recoil_data: Dictionary) -> void:
+	if not is_ragdolled:
+		weapon_feedback.apply_recoil(weapon, recoil_data)
 
+
+func debug_refill_ammo() -> void:
+	if weapon_manager:
+		weapon_manager.debug_refill_ammo()
+
+
+# 组件状态提供者
 
 func _get_weapon_probe_origin() -> Vector3:
 	var camera := camera_controller.get_active_camera()
@@ -1256,12 +927,7 @@ func _get_weapon_presentation_state() -> Dictionary:
 
 func _get_aim_breathing_state() -> Dictionary:
 	var aiming := weapon_manager.is_aiming and is_alive and not is_ragdolled and controllable
-	var input_allowed := not is_ai_player and controllable
-	input_allowed = input_allowed and not (
-		(settings_menu and settings_menu.is_open()) or (pause_menu and pause_menu.is_open())
-		or (weapon_mod_menu and weapon_mod_menu.is_open()) or (console_system and console_system.is_open())
-		or (radial_menu_service and radial_menu_service.is_open()))
 	return {
 		"aiming": aiming,
-		"hold_requested": input_allowed and Input.is_action_pressed("hold_breath"),
+		"hold_requested": _can_use_local_input() and Input.is_action_pressed("hold_breath"),
 	}

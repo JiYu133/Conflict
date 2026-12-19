@@ -1,19 +1,8 @@
 class_name BaseWeapon
 extends Node3D
 
-# ============================================================
-# 武器基类
-# 功能：所有枪械的根节点。管理子组件的生命周期、自动循环时序、
-#       击发逻辑、换弹流程，以及各信号的路由分发。
-# 用法：
-#   1. 在场景中实例化 BaseWeapon 子类（或直接附加此脚本）
-#   2. 准备好 WeaponConfig 资源（.tres）
-#   3. 调用 initialize(cfg) 完成组件创建与配置
-# ============================================================
+## 武器实体的组合根。负责组件装配、武器操作接口及跨组件循环。
 
-# ============================================================
-# 信号
-# ============================================================
 signal fired()
 ## 击发（子弹出膛）
 signal bolt_moving(position: float)
@@ -24,19 +13,7 @@ signal bolt_hold_open()
 ## 空仓挂机激活（枪机被锁定在后方）
 signal round_chambered()
 ## 子弹已推入枪膛
-
-
-
-
 signal magazine_changed(mag_index: int)
-##`magazine_changed` 
-##也是给外部订阅用的钩子：UI 显示"当前在用第 N 个弹匣"、
-##音效模块播弹匣切换音、动画模块触发退弹匣动作等等。
-
-
-
-
-## 弹匣已更换
 signal ammo_depleted()
 ## 所有弹药耗尽（尝试击发但无弹可用）
 signal reload_started()
@@ -84,9 +61,13 @@ var bolt_position: float = 0.0
 var trigger_held: bool = false                 # 扳机是否被按住（连发时需要）
 ## 当前这组点射还剩几发未打（不含已击发的首发）
 var _burst_remaining: int = 0
-## 本轮换弹中已完成的阶段（被打断后保留，下次换弹跳过；完整走完后清空）
-var _reload_done_stages: Array = []
-var is_reloading: bool = false                 # 是否正在换弹
+var is_reloading: bool:
+	get:
+		return _reload_component != null and _reload_component.active
+
+enum ReloadStage { WHOLE, MAG_OUT, MAG_IN, CHARGE }
+
+var _reload_component: WeaponReloadComponent
 
 
 # ============================================================
@@ -159,6 +140,10 @@ func _initialize_components() -> void:
 	attachment_manager.name = "AttachmentManager"
 	add_child(attachment_manager)
 
+	_reload_component = WeaponReloadComponent.new()
+	_reload_component.name = "ReloadComponent"
+	add_child(_reload_component)
+
 ## 将 WeaponConfig 注入到每个子组件
 func _setup_from_config() -> void:
 	GlobalLogger.debug("BaseWeapon", "=== " + config.weapon_name + " 组件初始化 ===")
@@ -174,25 +159,26 @@ func _setup_from_config() -> void:
 
 
 func _on_physical_recoil_applied(recoil_data: Dictionary) -> void:
-	var node: Node = self
-	while node and not (node is BasePlayer):
-		node = node.get_parent()
-	if node and (node as BasePlayer).force_receiver:
-		(node as BasePlayer).apply_weapon_recoil(self, recoil_data)
+	var player := _get_holding_player()
+	if player and player.force_receiver:
+		player.apply_weapon_recoil(self, recoil_data)
 
 ## 连接子组件的信号到本类的回调
 ## 这样 BaseWeapon 成为信号总线的中心控制器
 func _connect_internal_signals() -> void:
 	fire_control.trigger_pulled.connect(_on_trigger_pulled)
 	fire_control.burst_started.connect(_on_burst_started)
-	fire_control.trigger_released.connect(_on_trigger_released)
-	bolt_component.cycle_completed.connect(_on_cycle_completed)
+	bolt_component.cycle_completed.connect(bolt_locked.emit)
 	bolt_component.bolt_reached_rear.connect(_on_bolt_reached_rear)
-	ammo_component.last_round_fired.connect(_on_last_round_fired)
 	ammo_component.bolt_hold_open_requested.connect(_on_bolt_hold_open_requested)
-	bolt_component.jammed.connect(_on_bolt_jammed)
-	malfunction_component.malfunction_occurred.connect(func(t): malfunction_occurred.emit(t))
-	malfunction_component.malfunction_cleared.connect(func(): malfunction_cleared.emit())
+	malfunction_component.malfunction_occurred.connect(malfunction_occurred.emit)
+	malfunction_component.malfunction_cleared.connect(malfunction_cleared.emit)
+	_reload_component.started.connect(reload_started.emit)
+	_reload_component.countdown_started.connect(reload_countdown_started.emit)
+	_reload_component.stage_started.connect(reload_stage_started.emit)
+	_reload_component.stage_finished.connect(reload_stage_finished.emit)
+	_reload_component.interrupted.connect(reload_interrupted.emit)
+	_reload_component.finished.connect(reload_finished.emit)
 
 
 # ============================================================
@@ -266,13 +252,16 @@ func release_bolt() -> bool:
 		return false
 	if not ammo_component or not ammo_component.has_ammo():
 		return false
+	_release_held_bolt()
+	return true
+
+
+func _release_held_bolt() -> void:
 	ammo_component.prepare_next_round()
 	bolt_component.release_bolt()
 	is_cycling = true
-	cycle_phase = "moving_forward"
 	bolt_position = 1.0
-	bolt_component.on_bolt_start_forward()
-	return true
+	_start_bolt_forward()
 
 
 ## 武器级配件门面：所有装卸请求统一从这里进入。
@@ -331,135 +320,33 @@ func debug_refill_ammo() -> void:
 	if ammo_component:
 		ammo_component.refill_all()
 
-## 执行换弹
-##
-## 三种情况分别处理：
-## 1. 战术换弹（膛内有弹）→ 只换弹匣，不碰枪机
-## 2. 空仓换弹（弹匣打空，枪机被挂起）→ 换弹匣 + 释放枪机 + 复进推弹
-## 3. 非空仓换弹（弹匣空了但枪机没被挂起，边缘情况）→ 换弹匣 + 手动上膛
+## 启动换弹计时，完成后由武器协调弹匣与枪机。
 func reload() -> void:
 	if not config or not config.logic_enabled:
 		return
-	if _get_attachment_config_of_type(MagazineConfig) == null:
+	var magazine := get_attachment_config(MagazineConfig) as MagazineConfig
+	if not magazine:
 		GlobalLogger.warn("BaseWeapon", "[%s] 未装弹匣，无法换弹" % config.weapon_name)
 		return
 	if is_reloading or is_cycling:
 		return
+	await _reload_component.run(magazine, ammo_component.has_chambered_round(), _complete_reload)
 
-	is_reloading = true
-	reload_started.emit()
 
-	# 换弹时间从已装弹匣配件读取，未装弹匣时使用安全默认值
-	var mag_cfg := _get_attachment_config_of_type(MagazineConfig) as MagazineConfig
-	var tactical := ammo_component.has_chambered_round()
-
-	# 分段换弹：拔弹匣 → 插弹匣 →（空仓时）拉机柄。
-	# 每段开始时发 reload_stage_started，动画/音效按阶段挂接即可；
-	# 弹匣配件未提供分段时长时回退到整段计时，行为与旧版一致。
-	#
-	# 断点续做：已完成的阶段记录在 _reload_done_stages 中。换弹被打断后
-	# 再次按 R 会跳过做完的阶段——弹匣已经拔出来了就不必再拔一次。
-	var staged := _staged_reload_times(mag_cfg, tactical)
-	if staged.is_empty():
-		var reload_t  := mag_cfg.reload_time       if mag_cfg else 4.0
-		var reload_et := mag_cfg.reload_empty_time if mag_cfg else 5.0
-		var whole_duration: float = reload_t if tactical else reload_et
-		reload_countdown_started.emit(whole_duration)
-		if not await _run_reload_stage(ReloadStage.WHOLE, whole_duration):
-			return
-	else:
-		reload_countdown_started.emit(_remaining_reload_duration(staged))
-		for entry in staged:
-			var stage: ReloadStage = entry["stage"]
-			if _reload_done_stages.has(stage):
-				continue  # 该阶段此前已完成，跳过
-			if not await _run_reload_stage(stage, entry["time"]):
-				return
-
+func _complete_reload() -> void:
+	ammo_component.swap_magazine()
 	if ammo_component.has_chambered_round():
-		# 战术换弹：膛内有弹 → 只换弹匣，不动枪机
-		ammo_component.swap_magazine()
-
-	elif bolt_component.is_held_open():
-		# 空仓换弹：换弹匣后释放枪机，由复进过程自然推弹入膛
-		ammo_component.swap_magazine()
-		ammo_component.prepare_next_round()  # 把弹匣顶端的弹喂到进弹位置
-		bolt_component.release_bolt()
-		# 关键：手动启动复进前必须把 is_cycling 置为 true，
-		# 否则 _update_cycle() 入口判断直接 return，枪机永远到不了 0，
-		# bolt_component.is_locked() 一直 false，后续 _fire_one_round() 被拒绝击发
-		is_cycling = true
-		cycle_phase = "moving_forward"
-		bolt_position = 1.0  # 从全开位开始复进
-		bolt_component.on_bolt_start_forward()
-
+		return
+	if bolt_component.is_held_open():
+		_release_held_bolt()
 	else:
-		# 非空仓换弹（边缘情况）：换弹匣后手动上膛
-		ammo_component.swap_magazine()
 		ammo_component.chamber_round()
 
-	is_reloading = false
-	_reload_done_stages.clear()   # 本次换弹完整走完，进度归零
-	reload_finished.emit()
 
-
-## 中断当前换弹。已完成的阶段会被保留，下次换弹从断点继续。
-## 供后续"换弹中被打断"的玩法逻辑调用（受击 / 切枪 / 冲刺等）。
+## 中断当前换弹，下次换弹从已完成的阶段继续。
 func interrupt_reload() -> void:
-	if not is_reloading:
-		return
-	is_reloading = false
-	reload_interrupted.emit(_reload_done_stages.duplicate())
-	GlobalLogger.debug("BaseWeapon", "换弹被打断，已完成阶段: %s" % str(_reload_done_stages))
-
-
-## 换弹阶段。WHOLE 为无分段配置时的回退（等价旧版单段等待）。
-enum ReloadStage { WHOLE, MAG_OUT, MAG_IN, CHARGE }
-
-
-## 组装分段时长表；三段全为 0 视为"未配置分段"，返回空数组走回退路径。
-## tactical = 膛内有弹（战术换弹），无需拉机柄。
-func _staged_reload_times(mag_cfg: MagazineConfig, tactical: bool) -> Array:
-	if not mag_cfg:
-		return []
-	var out := mag_cfg.stage_mag_out_time
-	var into := mag_cfg.stage_mag_in_time
-	var charge := 0.0 if tactical else mag_cfg.stage_charge_time
-	if out <= 0.0 and into <= 0.0 and charge <= 0.0:
-		return []
-	var stages: Array = []
-	if out > 0.0:
-		stages.append({ "stage": ReloadStage.MAG_OUT, "time": out })
-	if into > 0.0:
-		stages.append({ "stage": ReloadStage.MAG_IN, "time": into })
-	if charge > 0.0:
-		stages.append({ "stage": ReloadStage.CHARGE, "time": charge })
-	return stages
-
-
-## 汇总本次仍未完成的分段时长，供整体换弹倒计时显示。
-func _remaining_reload_duration(stages: Array) -> float:
-	var duration := 0.0
-	for entry in stages:
-		var stage: ReloadStage = entry["stage"]
-		if not _reload_done_stages.has(stage):
-			duration += float(entry["time"])
-	return duration
-
-
-## 执行单个换弹阶段。返回 false 表示武器在等待期间失效，调用方应立即中止。
-func _run_reload_stage(stage: ReloadStage, duration: float) -> bool:
-	reload_stage_started.emit(stage, duration)
-	await get_tree().create_timer(duration).timeout
-	# 武器可能在换弹计时期间被卸下/释放
-	if not is_instance_valid(self):
-		return false
-	# 中途被 interrupt_reload() 打断：不记录本阶段，也不继续后续阶段
-	if not is_reloading:
-		return false
-	_reload_done_stages.append(stage)
-	reload_stage_finished.emit(stage)
-	return true
+	if _reload_component:
+		_reload_component.interrupt()
 
 
 ## 切换射击模式
@@ -523,7 +410,7 @@ func _apply_attachment_change(attachment_cfg: AttachmentConfig, equipped: bool) 
 			ejection_component.reconfigure(barrel)
 			bolt_component.set_muzzle_velocity(barrel.muzzle_velocity)
 		else:
-			var current_barrel := _get_attachment_config_of_type(BarrelConfig) as BarrelConfig
+			var current_barrel := get_attachment_config(BarrelConfig) as BarrelConfig
 			if current_barrel:
 				_apply_attachment_change(current_barrel, true)
 	if script == BoltCarrierConfig:
@@ -533,7 +420,7 @@ func _apply_attachment_change(attachment_cfg: AttachmentConfig, equipped: bool) 
 			ejection_component.reconfigure_bolt(bolt)
 			malfunction_component.reconfigure_bolt(bolt)
 		else:
-			var current_bolt := _get_attachment_config_of_type(BoltCarrierConfig) as BoltCarrierConfig
+			var current_bolt := get_attachment_config(BoltCarrierConfig) as BoltCarrierConfig
 			if current_bolt:
 				_apply_attachment_change(current_bolt, true)
 	if script == MagazineConfig:
@@ -678,7 +565,7 @@ func _update_cycle(delta: float) -> void:
 					is_cycling = false
 					cycle_phase = "idle"
 					# 检查 double_feed_chance 决定是否升级为双上膛
-					var bolt_cfg := _get_attachment_config_of_type(BoltCarrierConfig) as BoltCarrierConfig
+					var bolt_cfg := get_attachment_config(BoltCarrierConfig) as BoltCarrierConfig
 					var dfc := bolt_cfg.double_feed_chance if bolt_cfg else 0.0
 					if dfc > 0.0 and randf() < dfc:
 						malfunction_component.trigger_double_feed()
@@ -755,7 +642,7 @@ func _fire_one_round() -> void:
 	ammo_component.consume_round()
 
 	# 哑火判定：底火有概率不响，弹留在膛内，枪机不启动循环
-	var barrel_cfg := _get_attachment_config_of_type(BarrelConfig) as BarrelConfig
+	var barrel_cfg := get_attachment_config(BarrelConfig) as BarrelConfig
 	var misfire := barrel_cfg.misfire_chance if barrel_cfg else 0.0
 	if misfire > 0.0 and randf() < misfire:
 		malfunction_component.trigger_misfire()
@@ -777,13 +664,9 @@ func _fire_one_round() -> void:
 ## 计算射手控枪系数；只改变弹簧刚度/阻尼，不改变单发冲量
 func _get_control_multiplier() -> float:
 	var mult := 1.0
-	# 向上找到所属 BasePlayer
-	var node: Node = self
-	while node and not (node is BasePlayer):
-		node = node.get_parent()
-	if not node:
+	var player := _get_holding_player()
+	if not player:
 		return mult
-	var player := node as BasePlayer
 	# 蹲姿提高控枪稳定性
 	if player.stance_controller:
 		mult *= lerp(1.0, 1.2, player.stance_controller.get_stance_value())
@@ -807,7 +690,7 @@ func _spawn_projectile() -> void:
 	# 弹道参数（初速/弹头质量/弹道系数）已迁移到枪管配件，
 	# 从已装 BarrelConfig 读取；没装枪管时不应该走到这里（_check_required_attachments 已拦），
 	# 仍做空值保护以防被其他路径调用。
-	var barrel := _get_attachment_config_of_type(BarrelConfig) as BarrelConfig
+	var barrel := get_attachment_config(BarrelConfig) as BarrelConfig
 	if not barrel:
 		GlobalLogger.warn("BaseWeapon", "[%s] 未装枪管，无法计算弹道" % config.weapon_name)
 		return
@@ -852,15 +735,19 @@ func _get_muzzle_direction() -> Vector3:
 ## 供枪口起点的射线排除，防止射线命中自己的身体/手臂 hitbox
 func _collect_shooter_exclusions() -> Array[RID]:
 	var rids: Array[RID] = []
-	var node: Node = self
-	while node and node is not BasePlayer:
-		node = node.get_parent()
-	if node:
-		var player := node as BasePlayer
+	var player := _get_holding_player()
+	if player:
 		rids.append(player.get_rid())
 		if player.health_system:
 			rids.append_array(player.health_system.get_hitbox_rids())
 	return rids
+
+
+func _get_holding_player() -> BasePlayer:
+	var ancestor := get_parent()
+	while ancestor and not ancestor is BasePlayer:
+		ancestor = ancestor.get_parent()
+	return ancestor as BasePlayer
 
 
 # ============================================================
@@ -883,14 +770,6 @@ func _on_trigger_pulled() -> void:
 		return
 	_fire_one_round()
 
-## 扳机松开
-func _on_trigger_released() -> void:
-	pass
-
-## 自动循环完成 → 通知外部闭锁
-func _on_cycle_completed() -> void:
-	bolt_locked.emit()
-
 ## 枪机到达后方 → 尝试抛壳 + 准备下一发
 func _on_bolt_reached_rear() -> void:
 	var eject_pos = ejection_component.get_ejection_position()
@@ -910,12 +789,6 @@ func _on_bolt_reached_rear() -> void:
 		return
 	_start_bolt_forward()
 
-## 弹匣最后一发打完
-## 当前为空实现，后续可添加弹药耗尽提示等效果
-func _on_last_round_fired() -> void:
-	# 空仓挂机逻辑由 _handle_cycle_complete() 统一处理
-	pass
-
 ## 收到空仓挂机请求
 ## 【预期不可达】ammo_component.bolt_hold_open_requested 信号目前全库无 emit，
 ## 实际空仓挂机由 _handle_cycle_complete() → should_hold_open() 驱动。
@@ -924,12 +797,6 @@ func _on_bolt_hold_open_requested() -> void:
 	if config.has_last_round_hold_open:
 		bolt_component.hold_open()
 		bolt_hold_open.emit()
-
-## 枪机卡弹（BoltComponent.jammed 信号转发）
-func _on_bolt_jammed(_type: BoltComponent.JamType) -> void:
-	# 故障已由 malfunction_component 广播，此处可额外记录日志
-	pass
-
 
 # ============================================================
 # 排障公开接口
@@ -965,28 +832,23 @@ func _restore_after_clearance() -> void:
 func _on_attachment_cache_changed() -> void:
 	if not ammo_component or not attachment_manager:
 		return
-	var mag := _get_attachment_config_of_type(MagazineConfig) as MagazineConfig
+	var mag := get_attachment_config(MagazineConfig) as MagazineConfig
 	if mag:
-		var target_capacity := mag.magazine_capacity + attachment_manager.get_total_magazine_capacity_bonus()
-		if ammo_component.get_capacity() != target_capacity:
-			ammo_component.recalculate_capacity(mag.magazine_capacity, attachment_manager.get_total_magazine_capacity_bonus())
+		var bonus := attachment_manager.get_total_magazine_capacity_bonus()
+		if ammo_component.get_capacity() != mag.magazine_capacity + bonus:
+			ammo_component.recalculate_capacity(mag.magazine_capacity, bonus)
 
 
-## 遍历所有已装配件，返回第一个 config 类型匹配的实例
-## 用于从配件中提取 BarrelConfig / BoltCarrierConfig / MagazineConfig 等子类
-func _get_attachment_config_of_type(type: Script) -> AttachmentConfig:
-	for att in attachment_manager.get_all_attachments():
-		if att.config and att.config.get_script() == type:
-			return att.config
-	return null
+func get_attachment_config(config_script: Script) -> AttachmentConfig:
+	return attachment_manager.get_attachment_config(config_script) if attachment_manager else null
 
 
 ## 检查关键配件（枪管 + 弹匣）是否已装，缺失时拒绝击发
 func _check_required_attachments() -> bool:
-	if _get_attachment_config_of_type(BarrelConfig) == null:
+	if get_attachment_config(BarrelConfig) == null:
 		GlobalLogger.warn("BaseWeapon", "[%s] 缺少枪管配件，无法击发" % config.weapon_name)
 		return false
-	if _get_attachment_config_of_type(MagazineConfig) == null:
+	if get_attachment_config(MagazineConfig) == null:
 		GlobalLogger.warn("BaseWeapon", "[%s] 缺少弹匣配件，无法击发" % config.weapon_name)
 		return false
 	return true

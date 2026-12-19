@@ -5,6 +5,7 @@ ADS 只改变观察和持枪姿态。切换 ADS 不修改武器或配件资源�
 ## 组件边界
 
 - `BasePlayer` 负责组装：注入视角、ADS 混合值、速度和伤情稳定性；连接遮挡信号与开火门禁。
+- `WeaponManager` 提供瞄准目标状态和有效 ADS 时间。`PlayerCameraController` 每帧推进过渡，并提供枪身姿态、镜头刚度、FOV 和待机播放速度共用的缓动权重。
 - `WeaponPresentationController` 读取注入的状态与当前武器 marker，直接跟随动画右手挂点并叠加 ADS、呼吸、移动和遮挡偏移，不持有玩家或相机组件。
 - 武器位置与旋转不使用追赶弹簧，每帧在手臂 IK 前直接更新。角色移动不会产生随速度累积的追赶误差。
 - `WeaponObstructionDetector` 只做球体扫掠，输出连续权重，不修改武器、相机或弹药。
@@ -26,7 +27,9 @@ ADS 只改变观察和持枪姿态。切换 ADS 不修改武器或配件资源�
 
 `raise_speed` 和 `lower_speed` 默认均为 1；2 表示两倍速，0.5 表示半速。配件 `ads_speed_modifier` 的单位是秒，负值缩短时间，正值延长时间。倍率只在相机推进 ADS 进度时读取，不回写武器有效时间和改装数据快照。过渡继续使用 smoothstep，武器直接应用当前混合姿态，不额外等待弹簧收敛。当前没有额外引入质量、质心或人体工学到抬枪时间的换算。
 
-进入 ADS 后，`AimBreathingController` 通过信号暂停站立、蹲姿和转身基础层的 idle 时间推进；匍匐 idle 也暂停。动画树和骨骼修饰器继续工作，行走、转身腿部、匍匐移动及姿态切换继续播放。退出 ADS 后恢复 idle。
+过渡中反向切换时，从当前画面权重重新缓入，过渡时长按剩余进度和新方向的倍率计算。相机位置弹簧根据当前刚度和阻尼细分时间步，避免低帧率下视点振荡并带动枪身跳动。
+
+进入 ADS 时，站立、蹲姿、转身基础层和匍匐的 idle 逐步减速，举枪到位后暂停，放下时逐步恢复。动画树和骨骼修饰器继续工作，行走、转身腿部、匍匐移动及姿态切换继续播放。
 
 ADS 下按住左 Alt（`hold_breath`）平滑屏息，松开后恢复呼吸；右 Alt 不触发。退出 ADS 或失去操作权后取消屏息，菜单打开时不接收屏息输入。
 
@@ -54,6 +57,7 @@ ADS 下按住左 Alt（`hold_breath`）平滑屏息，松开后恢复呼吸；�
 
 ```text
 godot --headless --path . --fixed-fps 60 res://tests/ads_system_runner.tscn
+godot --headless --path . --fixed-fps 30 res://tests/ads_system_runner.tscn
 godot --headless --path . --fixed-fps 60 res://tests/ik_rig_check.tscn
 godot --headless --path . --fixed-fps 60 res://tests/ai_aim_check.tscn
 godot --headless --path . --fixed-fps 60 --script res://tests/force_integration_runner.gd

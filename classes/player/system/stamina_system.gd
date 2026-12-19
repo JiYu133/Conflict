@@ -166,6 +166,10 @@ func allows_run() -> bool:
 		return false
 	return true
 
+func stops_running_when_exhausted() -> bool:
+	return _config.exhausted_disable_run
+
+
 ## 体力是否允许跳跃（耗尽禁止）
 func allows_jump() -> bool:
 	if _is_exhausted and _config.exhausted_disable_jump:
@@ -199,9 +203,8 @@ func on_started_sprinting() -> void:
 	_recovery_timer = 0.0
 
 func on_stopped_sprinting() -> void:
-	# 冲刺停止后可能仍在 Running，由后续 on_started/stopped_running 同步
 	if _movement_state == MovementState.SPRINTING:
-		_movement_state = MovementState.RUNNING
+		_movement_state = MovementState.IDLE
 
 func on_started_running() -> void:
 	if _movement_state != MovementState.SPRINTING:

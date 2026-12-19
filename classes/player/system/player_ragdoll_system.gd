@@ -1,13 +1,7 @@
 class_name PlayerRagdollSystem
 extends Node
 
-# ============================================================
-# 布娃娃物理系统
-# 功能：管理玩家的布娃娃物理效果。PhysicalBone3D 和关节由角色场景预制，
-#       系统只负责筛选、配置碰撞层并在死亡时启动模拟；
-#       复活时停止模拟并恢复动画系统。
-# 用法：由 BasePlayer 在 _on_model_loaded() 中初始化。
-# ============================================================
+## 管理预制物理骨骼，以及死亡动画与正常姿态之间的切换。
 
 # 信号 ────────────────────────────────────────────────────────
 signal ragdoll_enabled
@@ -47,12 +41,14 @@ enum RagdollPhase {
 
 ## 布娃娃是否处于激活状态（只读）
 var is_active: bool:
-	get: return _is_active
+	get: return _current_phase != RagdollPhase.INACTIVE
 
+## 当前阶段（只读）
+var current_phase: RagdollPhase:
+	get: return _current_phase
 
 # 私有变量 ────────────────────────────────────────────────────
 
-var _is_active: bool = false
 var _current_phase: RagdollPhase = RagdollPhase.INACTIVE
 var _skeleton: Skeleton3D
 var _physical_simulator: PhysicalBoneSimulator3D
@@ -60,7 +56,14 @@ var _animator: AnimationPlayer
 var _animation_tree: AnimationTree
 var _config: RagdollConfig
 var _weapon_mount: Node3D  # 死亡时需要隐藏的武器挂载点
-var _fp_hidden_meshes: Array[MeshInstance3D] = []  # 第一人称隐藏的头部 mesh（layer 2）
+var _first_person: bool
+var _hidden_mesh_layers: Dictionary[MeshInstance3D, int] = {}
+var _hidden_weapon_mount: Node3D
+var _weapon_was_visible: bool
+var _animator_was_active: bool
+var _animation_tree_was_active: bool
+var _playing_death_animation: bool
+var _activation_generation: int = 0
 
 ## 场景预制的物理骨骼列表。每项存储 {"bone": PhysicalBone3D, "bone_idx": int}
 var _physical_bone_entries: Array = []
@@ -131,7 +134,8 @@ func initialize(
 	animator: AnimationPlayer = null,
 	animation_tree: AnimationTree = null,
 	config: RagdollConfig = null,
-	weapon_mount: Node3D = null
+	weapon_mount: Node3D = null,
+	first_person: bool = true
 ) -> void:
 	_reset_skeleton_state()
 	_skeleton = skeleton
@@ -139,101 +143,70 @@ func initialize(
 	_animation_tree = animation_tree
 	_config = config if config else RagdollConfig.new()
 	_weapon_mount = weapon_mount
-
-	# 收集第一人称隐藏的头部 mesh（layers 包含 layer 2，即 layers & 2 != 0）
-	_fp_hidden_meshes.clear()
-	if is_instance_valid(_skeleton):
-		var model_root := _skeleton.get_parent()
-		if is_instance_valid(model_root):
-			for mi in model_root.find_children("*", "MeshInstance3D", true, false):
-				var mesh := mi as MeshInstance3D
-				if mesh and (mesh.layers & 2):
-					_fp_hidden_meshes.append(mesh)
-
-	if not _skeleton:
+	_first_person = first_person
+	if not is_instance_valid(_skeleton):
 		GlobalLogger.warn("RagdollSystem", "Initialized without skeleton; ragdoll disabled.")
 		return
 	_prepare_authored_physics_bones()
-	GlobalLogger.info("RagdollSystem", "Initialized with skeleton: %s" % _skeleton.name)
 
-## 清除仅属于旧模型骨骼的缓存。模型热重载时 initialize() 会再次调用。
+
 func _reset_skeleton_state() -> void:
-	if is_instance_valid(_physical_simulator):
-		if _physical_simulator.is_simulating_physics():
-			_physical_simulator.physical_bones_stop_simulation()
+	_cancel_activation()
 	_physical_simulator = null
 	_physical_bone_entries.clear()
-	_saved_bone_poses.clear()
-	_fp_hidden_meshes.clear()
-	_is_active = false
-	_current_phase = RagdollPhase.INACTIVE
-	_death_anim_timer = 0.0
-	set_process(false)
 
 
 ## 只使用角色场景中预制的物理骨骼。关节、碰撞形状和骨骼范围由场景资产控制，
 ## 代码不再创建第二套 PhysicalBone3D。
 func _prepare_authored_physics_bones() -> void:
-	if not is_instance_valid(_skeleton):
-		return
-	_physical_bone_entries.clear()
-	var simulators: Array[PhysicalBoneSimulator3D] = _collect_simulators(_skeleton)
-	for simulator_node in simulators:
-		var simulator := simulator_node as PhysicalBoneSimulator3D
-		if not simulator:
-			continue
+	var simulators := _find_authored_nodes(_skeleton, "PhysicalBoneSimulator3D")
+	for node in simulators:
+		var simulator := node as PhysicalBoneSimulator3D
 		if simulator.is_simulating_physics():
 			simulator.physical_bones_stop_simulation()
-		if is_instance_valid(_physical_simulator):
-			GlobalLogger.error("RagdollSystem", "Model must contain exactly one PhysicalBoneSimulator3D.")
-			_physical_simulator = null
-			_physical_bone_entries.clear()
-			return
-		_physical_simulator = simulator
-		simulator.active = true
 
-		for bone in _collect_physical_bones(simulator):
-			bone.collision_layer = _config.ragdoll_collision_layer
-			# 弹壳永远不能参与尸体接触求解。这里再次强制排除，避免旧的
-			# RagdollConfig 资源保存了“全部层”后覆盖代码默认值。
-			bone.collision_mask = _config.ragdoll_collision_mask & ~PhysicsLayers.SHELL_CASING
-			bone.collision_priority = 5.0
-			# PhysicalBone3D 的质量和阻尼默认由引擎决定；若不覆盖，
-			# 预制骨骼会过轻，普通枪击也会把尸体明显踢飞。
-			bone.mass = maxf(_config.mass, 0.1)
-			bone.linear_damp = maxf(_config.linear_damping, 0.0)
-			bone.angular_damp = maxf(_config.angular_damping, 0.0)
-			var bone_idx := _skeleton.find_bone(bone.bone_name)
-			if bone_idx >= 0:
-				_physical_bone_entries.append({"bone": bone, "bone_idx": bone_idx, "physical_parent_idx": _skeleton.get_bone_parent(bone_idx)})
-
-	if not is_instance_valid(_physical_simulator):
-		GlobalLogger.error("RagdollSystem", "No authored PhysicalBoneSimulator3D found; dynamic creation is disabled.")
+	if simulators.size() != 1:
+		GlobalLogger.error("RagdollSystem", "Expected one authored PhysicalBoneSimulator3D, found %d." % simulators.size())
 		return
+
+	_physical_simulator = simulators[0] as PhysicalBoneSimulator3D
+	for node in _find_authored_nodes(_physical_simulator, "PhysicalBone3D"):
+		var bone := node as PhysicalBone3D
+		var bone_idx := _skeleton.find_bone(bone.bone_name)
+		if bone_idx < 0:
+			continue
+		bone.collision_layer = _config.ragdoll_collision_layer
+		bone.collision_mask = _config.ragdoll_collision_mask & ~PhysicsLayers.SHELL_CASING
+		bone.collision_priority = 5.0
+		bone.mass = maxf(_config.mass, 0.1)
+		bone.linear_damp = maxf(_config.linear_damping, 0.0)
+		bone.angular_damp = maxf(_config.angular_damping, 0.0)
+		_physical_bone_entries.append({
+			"bone": bone,
+			"bone_idx": bone_idx,
+			"physical_parent_idx": _skeleton.get_bone_parent(bone_idx),
+		})
+
+	if _physical_bone_entries.is_empty():
+		GlobalLogger.error("RagdollSystem", "Authored simulator has no physical bones bound to the skeleton.")
+		_physical_simulator = null
+		return
+	_physical_simulator.active = true
 	_configure_self_collision_exceptions()
-	GlobalLogger.info("RagdollSystem", "Using authored simulator '%s' with %d physical bones (%d bound to Skeleton)." % [
-		_physical_simulator.name,
-		_collect_physical_bones(_physical_simulator).size(),
-		_physical_bone_entries.size()
+	GlobalLogger.info("RagdollSystem", "Using authored simulator '%s' (%d bound physical bones)." % [
+		_physical_simulator.name, _physical_bone_entries.size(),
 	])
 
 
-func _collect_simulators(root: Node) -> Array[PhysicalBoneSimulator3D]:
-	var result: Array[PhysicalBoneSimulator3D] = []
+## Skeleton3D can also expose an engine-managed simulator through find_children().
+func _find_authored_nodes(root: Node, type: String) -> Array[Node]:
+	var result: Array[Node] = []
 	for child in root.get_children():
-		if child is PhysicalBoneSimulator3D:
+		if child.is_class(type):
 			result.append(child)
-		result.append_array(_collect_simulators(child))
+		result.append_array(_find_authored_nodes(child, type))
 	return result
 
-
-func _collect_physical_bones(root: Node) -> Array[PhysicalBone3D]:
-	var result: Array[PhysicalBone3D] = []
-	for child in root.get_children():
-		if child is PhysicalBone3D:
-			result.append(child)
-		result.append_array(_collect_physical_bones(child))
-	return result
 
 ## 设置武器挂载点（死亡时隐藏、复活时恢复）
 ## 挂载点在 initialize() 之后才由 BasePlayer 查找到，因此单独提供设置入口
@@ -248,6 +221,25 @@ func set_force_provider(provider: ForceReceiver) -> void:
 
 # 公开方法 ──────────────────────────────────────────────────
 
+## 从物理回调请求启动。disable() 和 initialize() 会取消尚未执行的请求。
+func enable_deferred(
+	death_type: DeathType = DeathType.GENERIC,
+	impact_direction: Vector3 = Vector3.ZERO,
+	impact_energy_j: float = 0.0,
+	impact_mass_kg: float = 0.0,
+	impact_damage_type: MedicalEnums.DamageType = MedicalEnums.DamageType.BULLET,
+	inherited_velocity: Vector3 = Vector3.ZERO
+) -> void:
+	if is_active:
+		return
+	_activation_generation += 1
+	var generation := _activation_generation
+	var start := func() -> void:
+		if generation == _activation_generation and is_inside_tree() and not is_queued_for_deletion():
+			enable(death_type, impact_direction, impact_energy_j, impact_mass_kg, impact_damage_type, inherited_velocity)
+	start.call_deferred()
+
+
 ## 启动死亡流程
 ## 依序执行：保存当前骨骼姿态 → 播放死亡动画 → 等待过渡时间 → 启动物理模拟
 ## death_type:       死亡类型，决定动画选择和冲击力默认方向
@@ -261,96 +253,96 @@ func enable(
 	impact_damage_type: MedicalEnums.DamageType = MedicalEnums.DamageType.BULLET,
 	inherited_velocity: Vector3 = Vector3.ZERO
 ) -> void:
-	if _is_active or not _skeleton:
+	if is_active or not is_instance_valid(_skeleton):
 		return
 
 	if not is_instance_valid(_physical_simulator):
 		GlobalLogger.error("RagdollSystem", "Cannot start ragdoll without authored PhysicalBoneSimulator3D.")
 		return
 
-	_is_active = true
+	_activation_generation += 1
+	var generation := _activation_generation
+	_current_phase = RagdollPhase.DEATH_ANIMATION
 
-	# JiYu 的稳定 IK 使用 persistent 骨骼覆盖。死亡后 BasePlayer 停止更新 IK，
-	# 此处一次性释放最后一帧覆盖，再将骨骼所有权交给死亡动画/物理模拟。
+	# 清除 IK 留下的持久覆盖，再保存动画阶段的姿态。
 	_skeleton.clear_bones_global_pose_override()
-
-	# Step 1: 保存当前骨骼姿态（供复活恢复）
 	_save_bone_poses()
 
-	# Step 2: 关闭 AnimationTree，防止它覆盖骨骼姿态
+	_animator_was_active = is_instance_valid(_animator) and _animator.active
+	_animation_tree_was_active = is_instance_valid(_animation_tree) and _animation_tree.active
 	if is_instance_valid(_animation_tree):
 		_animation_tree.active = false
 
-	# Step 3: 选择并播放死亡动画（仅在配置启用时）
 	_pending_impact_direction = impact_direction
 	_pending_impact_energy_j = maxf(impact_energy_j, 0.0)
 	_pending_impact_mass_kg = maxf(impact_mass_kg, 0.0)
 	_pending_impact_damage_type = impact_damage_type
 	_pending_inherited_velocity = inherited_velocity
 	_pending_death_type = death_type
-	_current_phase = RagdollPhase.DEATH_ANIMATION
-
-	var played_animation := false
-	if _config.play_death_animation and _animator:
-		var death_anim: String = _select_death_animation(death_type)
-		_animator.stop()
-		_animator.active = true
-		if _animator.has_animation(death_anim):
-			_animator.play(death_anim)
-			death_animation_started.emit(death_anim)
-			GlobalLogger.info("RagdollSystem", "Death animation started: %s" % death_anim)
-			played_animation = true
-		else:
-			GlobalLogger.warn("RagdollSystem", "Death animation not found: %s, entering physics directly." % death_anim)
-
-	# Step 4: 有动画则等待计时器，否则立即进入物理阶段
-	if played_animation:
+	var death_anim := _play_death_animation(death_type)
+	if not death_anim.is_empty():
 		_death_anim_timer = _config.death_anim_to_ragdoll_time
 		set_process(true)
+		death_animation_started.emit(death_anim)
 	else:
 		_start_physics_phase()
 
-	ragdoll_enabled.emit()
-	GlobalLogger.info("RagdollSystem", "Ragdoll sequence started (type: %d)" % death_type)
+	if generation == _activation_generation:
+		ragdoll_enabled.emit()
 
-## 停止布娃娃，恢复动画系统
+
+func _play_death_animation(death_type: DeathType) -> String:
+	if not _config.play_death_animation or not is_instance_valid(_animator):
+		return ""
+	var death_anim := _select_death_animation(death_type)
+	if not _animator.has_animation(death_anim):
+		GlobalLogger.warn("RagdollSystem", "Death animation not found: %s, entering physics directly." % death_anim)
+		return ""
+	_animator.stop()
+	_animator.active = true
+	_animator.play(death_anim)
+	_playing_death_animation = true
+	return death_anim
+
+
+## 停止正在运行的布娃娃，或取消尚未执行的延迟启动。
 func disable() -> void:
-	if not _is_active or not _skeleton:
-		return
+	var was_active := is_active
+	_cancel_activation()
+	if was_active:
+		ragdoll_disabled.emit()
 
-	# 已在物理阶段则停止模拟
-	if _current_phase == RagdollPhase.RAGDOLL_PHYSICS:
-		if is_instance_valid(_physical_simulator):
-			_physical_simulator.physical_bones_stop_simulation()
-	elif _current_phase == RagdollPhase.DEATH_ANIMATION:
-		# 还在动画阶段，停止动画播放
-		if _animator:
-			_animator.stop()
 
-	# 恢复骨骼姿态到死亡前的状态
-	_restore_bone_poses()
-
-	# 重新启用 AnimationTree
-	if is_instance_valid(_animator):
-		_animator.active = true
-	if is_instance_valid(_animation_tree):
-		_animation_tree.active = true
-
-	# 恢复武器可见性
-	if is_instance_valid(_weapon_mount):
-		_weapon_mount.visible = true
-
-	# 复活：头部 mesh 恢复 layer 1+2，投影正常工作
-	for mesh in _fp_hidden_meshes:
-		if is_instance_valid(mesh):
-			mesh.layers = 3
-
-	_is_active = false
+func _cancel_activation() -> void:
+	_activation_generation += 1
+	if is_active:
+		_restore_model_state()
 	_current_phase = RagdollPhase.INACTIVE
+	_death_anim_timer = 0.0
 	set_process(false)
 
-	ragdoll_disabled.emit()
-	GlobalLogger.info("RagdollSystem", "Ragdoll disabled")
+
+func _restore_model_state() -> void:
+	if is_instance_valid(_physical_simulator) and _physical_simulator.is_simulating_physics():
+		_physical_simulator.physical_bones_stop_simulation()
+	if is_instance_valid(_skeleton):
+		_restore_bone_poses()
+	_saved_bone_poses.clear()
+	if is_instance_valid(_animator):
+		if _playing_death_animation:
+			_animator.stop()
+		_animator.active = _animator_was_active
+	_playing_death_animation = false
+	if is_instance_valid(_animation_tree):
+		_animation_tree.active = _animation_tree_was_active
+	if is_instance_valid(_hidden_weapon_mount):
+		_hidden_weapon_mount.visible = _weapon_was_visible
+	_hidden_weapon_mount = null
+	for mesh in _hidden_mesh_layers:
+		if is_instance_valid(mesh):
+			mesh.layers = _hidden_mesh_layers[mesh]
+	_hidden_mesh_layers.clear()
+
 
 ## 非相邻部位互相碰撞以阻止穿模；关节邻居、同父兄弟和祖孙骨骼保持例外，
 ## 避免静止姿态中本就重叠的胶囊体产生巨大分离冲量。
@@ -395,27 +387,14 @@ func _is_close_ancestor(ancestor_idx: int, bone_idx: int, max_steps: int) -> boo
 func _start_physics_phase() -> void:
 	if not is_instance_valid(_physical_simulator):
 		GlobalLogger.error("RagdollSystem", "Cannot start physics without PhysicalBoneSimulator3D")
-		_is_active = false
-		_current_phase = RagdollPhase.INACTIVE
-		set_process(false)
+		disable()
 		return
 
 	_current_phase = RagdollPhase.RAGDOLL_PHYSICS
 
-	# 停止 AnimationPlayer（动画已播完）
-	if _animator:
+	if is_instance_valid(_animator):
 		_animator.active = false
-
-	# 隐藏武器，避免武器挂载点仍跟骨骼动画而武器竖立不倒
-	if is_instance_valid(_weapon_mount):
-		_weapon_mount.visible = false
-
-	# 本地玩家的头部只保留第一人称隐藏层；Bot 没有本地摄像机，必须继续对世界摄像机可见。
-	var player := get_parent()
-	var belongs_to_ai_player: bool = bool(player.get("is_ai_player")) if player else false
-	for mesh in _fp_hidden_meshes:
-		if is_instance_valid(mesh):
-			mesh.layers = 3 if belongs_to_ai_player else 2
+	_hide_model_parts_for_physics()
 
 	# 物理骨架已经由场景资产完整定义，直接启动该模拟器下的全部预制骨骼。
 	_physical_simulator.physical_bones_start_simulation()
@@ -433,6 +412,25 @@ func _start_physics_phase() -> void:
 	set_process(false)
 	ragdoll_physics_started.emit()
 	GlobalLogger.info("RagdollSystem", "Physics simulation started")
+
+
+func _hide_model_parts_for_physics() -> void:
+	if is_instance_valid(_weapon_mount):
+		_hidden_weapon_mount = _weapon_mount
+		_weapon_was_visible = _weapon_mount.visible
+		_weapon_mount.visible = false
+
+	if not _first_person:
+		return
+	var model_root := _skeleton.get_parent()
+	if not is_instance_valid(model_root):
+		return
+	for node in model_root.find_children("*", "MeshInstance3D", true, false):
+		var mesh := node as MeshInstance3D
+		if (mesh.layers & 2) != 0:
+			_hidden_mesh_layers[mesh] = mesh.layers
+			mesh.layers = 2
+
 
 ## 将死亡瞬间 CharacterBody3D 的速度复制到全部物理骨骼。
 ## 这是速度继承，不属于枪械命中冲量；枪械冲量仍由 _apply_impact_impulse() 计算。

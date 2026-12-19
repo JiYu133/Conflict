@@ -10,6 +10,7 @@ extends Node
 # 信号 ────────────────────────────────────────────────────
 signal stance_changed(new_value: float)
 ## 姿态值改变时触发（0.0=站立, 1.0=蹲下）
+signal stance_target_changed(value: float)
 signal prone_geometry_changed(new_blend: float)
 ## 趴下碰撞箱/模型偏移混合值改变时触发（0.0=站/蹲，1.0=趴下）
 
@@ -57,6 +58,8 @@ func initialize(player: BasePlayer, config: PlayerConfig) -> void:
 # 输入处理 ──────────────────────────────────────────────────
 
 func _input(event: InputEvent) -> void:
+	if event.is_action_released("prone"):
+		_prone_input_down = false
 	# 只在存活、可控时处理（移动时也可调整）
 	if not _player.is_alive or not _player.controllable:
 		return
@@ -65,8 +68,6 @@ func _input(event: InputEvent) -> void:
 		return
 	# Consume one toggle per physical press. The action is already bound to Z;
 	# handling a second physical-key fallback caused duplicate press events.
-	if event.is_action_released("prone"):
-		_prone_input_down = false
 	if event.is_action_pressed("prone"):
 		if _prone_input_down or _prone_transition:
 			return
@@ -98,17 +99,8 @@ func adjust_stance(delta: float) -> void:
 
 	# Wheel changes are deliberately slow and continuous. Authored C/Z actions
 	# set the automatic flag and use the normal-speed transition below.
-	_automatic_stance_transition = false
-	_target_stance = clamp(_target_stance + delta, 0.0, 1.0)
+	_request_stance(_target_stance + delta, false)
 	_input_cooldown = INPUT_COOLDOWN_TIME
-
-	# 向下调整姿态（进入蹲姿）时，自动退出Sprint状态
-	if delta > 0.0 and _player and _player.get("movement_controller"):
-		var movement = _player.get("movement_controller")
-		if movement and movement.has_method("is_sprinting") and movement.is_sprinting():
-			if movement.has_method("_exit_sprint"):
-				movement._exit_sprint()
-				GlobalLogger.debug("StanceController", "Exited sprint due to crouch stance")
 
 	GlobalLogger.debug("StanceController", "Target stance: %.2f" % _target_stance)
 
@@ -116,6 +108,10 @@ func adjust_stance(delta: float) -> void:
 func get_stance_value() -> float:
 	"""获取当前姿态值（0.0=站立, 1.0=蹲下）"""
 	return _stance_value
+
+
+func get_stance_target() -> float:
+	return _target_stance
 
 
 func is_stance_transitioning() -> bool:
@@ -137,13 +133,15 @@ func transition_to_stance(value: float) -> void:
 	"""平滑切换到目标姿态，供 AI/自动姿态控制使用。"""
 	if _prone_transition or _is_prone:
 		return
-	_automatic_stance_transition = true
-	_target_stance = clamp(value, 0.0, 1.0)
-	if _target_stance > STAND_POSE_THRESHOLD and _player:
-		var movement = _player.get("movement_controller")
-		if movement and movement.has_method("is_sprinting") and movement.is_sprinting():
-			if movement.has_method("_exit_sprint"):
-				movement._exit_sprint()
+	_request_stance(value, true)
+
+
+func _request_stance(value: float, automatic: bool) -> void:
+	_automatic_stance_transition = automatic
+	var target := clampf(value, 0.0, 1.0)
+	if not is_equal_approx(target, _target_stance):
+		_target_stance = target
+		stance_target_changed.emit(_target_stance)
 
 
 # 每帧更新 ──────────────────────────────────────────────────
@@ -153,6 +151,10 @@ func is_prone() -> bool:
 
 func is_prone_transitioning() -> bool:
 	return _prone_transition
+
+
+func is_prone_or_transitioning() -> bool:
+	return _is_prone or _prone_transition
 
 
 func get_prone_geometry_blend() -> float:
@@ -184,15 +186,7 @@ func reject_collision_transition() -> void:
 		_prone_geometry_target = 1.0
 		prone_changed.emit(true)
 	prone_transition_changed.emit(false)
-	if _player and _player.get("animation_controller"):
-		if _is_prone:
-			_player.animation_controller.play_prone_idle()
-		else:
-			_player.animation_controller.clear_prone_override()
-
-func _unhandled_input(event: InputEvent) -> void:
-	# Prone is handled in _input so it is not affected by UI/event consumption.
-	return
+	_sync_prone_animation()
 
 func _enter_prone() -> void:
 	if _prone_transition or _is_prone:
@@ -200,7 +194,6 @@ func _enter_prone() -> void:
 	_stance_before_prone = _target_stance
 	_automatic_stance_transition = true
 	_target_stance = 1.0
-	_prone_geometry_target = 1.0
 	_is_prone = true
 	_prone_transition = true
 	_prone_entering = true
@@ -302,11 +295,17 @@ func _finish_prone_exit(force: bool = true) -> void:
 	if was_prone != _is_prone:
 		prone_changed.emit(_is_prone)
 	prone_transition_changed.emit(false)
-	if _player and _player.get("animation_controller"):
-		if _is_prone:
-			_player.animation_controller.play_prone_idle()
-		else:
-			_player.animation_controller.clear_prone_override()
+	_sync_prone_animation()
+
+
+func _sync_prone_animation() -> void:
+	var animation := _player.animation_controller
+	if not animation:
+		return
+	if _is_prone:
+		animation.play_prone_idle()
+	else:
+		animation.clear_prone_override()
 
 func _process(delta: float) -> void:
 	if _prone_transition:
@@ -367,20 +366,5 @@ func _handle_crouch_toggle() -> void:
 	if _is_prone:
 		_exit_prone(false)
 		return
-	if _target_stance <= STAND_POSE_THRESHOLD:
-		_automatic_stance_transition = true
-		_target_stance = 1.0
-		_input_cooldown = INPUT_COOLDOWN_TIME
-		# 蹲下时退出 Sprint
-		if _player and _player.get("movement_controller"):
-			var movement = _player.get("movement_controller")
-			if movement and movement.has_method("is_sprinting") and movement.is_sprinting():
-				if movement.has_method("_exit_sprint"):
-					movement._exit_sprint()
-		GlobalLogger.debug("StanceController", "C key: full crouch")
-	else:
-		# 非完全站立 → 起身
-		_automatic_stance_transition = true
-		_target_stance = 0.0
-		_input_cooldown = INPUT_COOLDOWN_TIME
-		GlobalLogger.debug("StanceController", "C key: stand up")
+	transition_to_stance(1.0 if _target_stance <= STAND_POSE_THRESHOLD else 0.0)
+	_input_cooldown = INPUT_COOLDOWN_TIME

@@ -5,25 +5,29 @@ const ANGLE_EPSILON := deg_to_rad(0.02)
 const BONE_WEIGHTS := [0.55, 0.30, 0.15]
 const CLEARANCE_RADII := [0.14, 0.18, 0.13, 0.13, 0.10]
 const KeybindStore = preload("res://classes/services/keybind_store.gd")
+const LEFT_ACTION := "lean_left"
+const RIGHT_ACTION := "lean_right"
 
 var applied_angle := 0.0
 var wall_limited := false
 var eye_world_position := Vector3.ZERO
 
-var _config: PlayerConfig
-var _target_angle := 0.0
+var _config: LeanConfig
 var _requested_angle := 0.0
-var _angular_velocity := 0.0
-var _hold_time := 0.0
-var _hold_direction := 0
-var _active_action := ""
+var _direction := 0
+var _left_held := false
+var _right_held := false
+var _alt_keys := 0
+var _locked_angle := 0.0
+var _repeat_time_left := 0.0
+var _fatigue := 0.0
 var _roll_bones: Array[int] = []
 var _probe_bones: Array[int] = []
 var _probes: Array[PhysicsShapeQueryParameters3D] = []
 
 
-func _init(config: PlayerConfig = null) -> void:
-	_config = config if config else PlayerConfig.new()
+func _init(config: LeanConfig = null) -> void:
+	_config = config if config else LeanConfig.new()
 
 
 func bind(skeleton: Skeleton3D, player: CharacterBody3D, config: SpineAimConfig, ik_config: IKRigConfig) -> void:
@@ -53,63 +57,92 @@ func bind(skeleton: Skeleton3D, player: CharacterBody3D, config: SpineAimConfig,
 
 
 func reset() -> void:
-	_target_angle = 0.0
+	_cancel_input()
 	_requested_angle = 0.0
-	_angular_velocity = 0.0
 	applied_angle = 0.0
 	wall_limited = false
-	_active_action = ""
-	_hold_direction = 0
-	_hold_time = 0.0
+	_repeat_time_left = 0.0
+	_fatigue = 0.0
 
 
 func handle_input(event: InputEvent) -> void:
-	if not _active_action.is_empty() and KeybindStore.action_released_event(_active_action, event):
-		if _hold_time < _config.lean_hold_threshold:
-			var max_angle := deg_to_rad(_config.lean_max_angle_degrees)
-			_target_angle = _hold_direction * max_angle if is_zero_approx(_target_angle) else 0.0
-		_active_action = ""
-		_hold_direction = 0
+	if event.is_echo():
 		return
-	if not _active_action.is_empty() or event.is_echo():
+	if event is InputEventKey and (event.physical_keycode == KEY_ALT or event.keycode == KEY_ALT):
+		_update_alt(event)
+	if KeybindStore.action_pressed_event(LEFT_ACTION, event):
+		_left_held = true
+		_set_direction(-1)
+	elif KeybindStore.action_pressed_event(RIGHT_ACTION, event):
+		_right_held = true
+		_set_direction(1)
+	if KeybindStore.action_released_event(LEFT_ACTION, event):
+		_left_held = false
+		if _direction == -1:
+			_set_direction(int(_right_held))
+	if KeybindStore.action_released_event(RIGHT_ACTION, event):
+		_right_held = false
+		if _direction == 1:
+			_set_direction(-int(_left_held))
+
+
+func _update_alt(event: InputEventKey) -> void:
+	var key_mask := 1 << event.location
+	if event.pressed:
+		if _alt_keys == 0:
+			_locked_angle = applied_angle
+		_alt_keys |= key_mask
+	elif _alt_keys & key_mask:
+		_alt_keys &= ~key_mask
+		if _alt_keys == 0:
+			_cancel_input()
+
+
+func _set_direction(direction: int) -> void:
+	if _direction == direction:
 		return
-	if KeybindStore.action_pressed_event("lean_left", event):
-		_active_action = "lean_left"
-		_hold_direction = -1
-	elif KeybindStore.action_pressed_event("lean_right", event):
-		_active_action = "lean_right"
-		_hold_direction = 1
-	_hold_time = 0.0
+	_direction = direction
+	if direction == 0:
+		_locked_angle = applied_angle
+		return
+	if _repeat_time_left > 0.0:
+		_fatigue = minf(_fatigue + _config.repeat_penalty, 1.0)
+	_repeat_time_left = _config.repeat_window
+
+
+func _cancel_input() -> void:
+	_direction = 0
+	_left_held = false
+	_right_held = false
+	_alt_keys = 0
+	_locked_angle = 0.0
 
 
 func update(delta: float, enabled: bool) -> void:
 	if not enabled:
-		reset()
+		_cancel_input()
+	_repeat_time_left = move_toward(_repeat_time_left, 0.0, delta)
+	_fatigue = move_toward(_fatigue, 0.0, delta / _config.recovery_time)
+
+	var target := 0.0
+	var speed := _config.return_speed_degrees
+	if _direction != 0:
+		target = _direction * deg_to_rad(_config.max_angle_degrees)
+		speed = _config.lean_speed_degrees * lerpf(1.0, _config.minimum_speed_multiplier, _fatigue)
+		if _alt_keys != 0:
+			speed *= _config.locked_speed_multiplier
+	elif _alt_keys != 0:
+		target = _locked_angle
+		speed = _config.lean_speed_degrees * _config.locked_speed_multiplier
+
+	var remaining := absf(target - applied_angle)
+	if remaining <= ANGLE_EPSILON:
+		_requested_angle = target
 		return
-	if _hold_direction != 0:
-		var previous_hold := _hold_time
-		_hold_time += delta
-		var adjustment_time := _hold_time - maxf(previous_hold, _config.lean_hold_threshold)
-		if adjustment_time > 0.0:
-			_target_angle = move_toward(
-				_target_angle,
-				_hold_direction * deg_to_rad(_config.lean_max_angle_degrees),
-				deg_to_rad(_config.lean_hold_speed_degrees) * adjustment_time
-			)
-	# Critically damped response with no overshoot. Start from the last safe pose
-	# so a wall also eases the restart when clearance opens.
-	var error := applied_angle - _target_angle
-	var angular_response := _config.lean_angular_response
-	var decay := exp(-angular_response * delta)
-	var response := (_angular_velocity + angular_response * error) * delta
-	var angle := _target_angle + (error + response) * decay
-	_angular_velocity = (_angular_velocity - angular_response * response) * decay
-	_requested_angle = clampf(angle, minf(applied_angle, _target_angle), maxf(applied_angle, _target_angle))
-	if not is_equal_approx(_requested_angle, angle):
-		_angular_velocity = 0.0
-	if absf(_target_angle - _requested_angle) < ANGLE_EPSILON:
-		_requested_angle = _target_angle
-		_angular_velocity = 0.0
+	# Approach the target from the collision-checked pose, slowing near the end.
+	var eased_step := remaining * (1.0 - exp(-_config.angular_response * delta))
+	var step_angle := minf(deg_to_rad(speed) * delta, eased_step)
+	_requested_angle = move_toward(applied_angle, target, step_angle)
 
 
 func apply_pose(skeleton: Skeleton3D, player: Node3D, eye_position: Callable,
@@ -134,7 +167,6 @@ func apply_pose(skeleton: Skeleton3D, player: Node3D, eye_position: Callable,
 	_set_pose(skeleton, axis, candidate, rotations, rotate_bone)
 	if not _is_clear(space, skeleton, eye_position, neutral):
 		wall_limited = true
-		_angular_velocity = 0.0
 		var safe_fraction := 0.0
 		var blocked_fraction := 1.0
 		for attempt in 6:

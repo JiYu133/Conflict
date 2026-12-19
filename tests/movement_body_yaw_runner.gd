@@ -22,16 +22,29 @@ func _run() -> void:
 
 	var map := packed.instantiate()
 	add_child(map)
-	var player: Node = null
+	# The test map's terrain asset has no collision in headless runs, so provide
+	# a simple floor for the player's normal physics and turn-controller paths.
+	var floor_body := StaticBody3D.new()
+	var floor_shape := CollisionShape3D.new()
+	var floor_box := BoxShape3D.new()
+	floor_box.size = Vector3(100.0, 1.0, 100.0)
+	floor_shape.shape = floor_box
+	floor_body.add_child(floor_shape)
+	floor_body.position.y = -0.5
+	map.add_child(floor_body)
+	var player: Node = _find_player(map)
+	if player:
+		player.global_position = Vector3(0.0, 3.0, 0.0)
 	for _frame in 120:
 		await get_tree().physics_frame
-		player = _find_player(map)
 		if player and player.is_on_floor():
 			break
 	results["player_on_floor"] = player != null and player.is_on_floor()
 	if not player:
 		_finish(results)
 		return
+	for _frame in 30:
+		await get_tree().physics_frame
 
 	var camera = player.get("camera_controller")
 	var look = player.get("look_controller")
@@ -44,18 +57,24 @@ func _run() -> void:
 		_finish(results)
 		return
 
-	# Strafing keeps the body aligned with the view; animation owns its direction.
+	await _check_sprint_and_gait(player, results)
+	await _check_ai_paces(player, results)
+
+	# Strafing makes the lower body follow horizontal velocity while the spine
+	# keeps the upper body aligned with the view.
 	look.set_base_yaw(0.0)
 	player.rotation.y = 0.0
 	player.velocity = Vector3.RIGHT
-	camera.call("_sync_moving_body_yaw", 1.0)
+	turn.sync_moving_body_yaw(1.0)
 	var body_yaw := float(player.rotation.y)
-	results["body_stays_view_aligned"] = absf(angle_difference(body_yaw, 0.0)) < EPSILON
-
-	# Aligned view and body need no upper-body correction. Then explicitly
-	# create a turn lag so independent spine aiming is actually exercised.
+	results["body_follows_lateral_velocity"] = absf(
+		angle_difference(body_yaw, -PI * 0.5)
+	) < EPSILON
 	spine.process_aim(1.0)
-	results["aligned_body_needs_no_aim_offset"] = absf(float(spine.get("_current_yaw"))) < EPSILON
+	var lateral_spine_yaw := float(spine.get("_current_yaw"))
+	results["upper_body_keeps_view_during_lateral_move"] = absf(lateral_spine_yaw) > EPSILON
+
+	# Explicitly create a turn lag so independent spine aiming is exercised.
 	player.rotation.y = deg_to_rad(35.0)
 	spine.process_aim(1.0)
 	var spine_yaw := float(spine.get("_current_yaw"))
@@ -66,14 +85,26 @@ func _run() -> void:
 			and absf(spine_yaw - expected_yaw) < EPSILON
 
 	# Backward velocity lies outside the configured velocity-follow threshold.
-	# The root must remain view-aligned so the locomotion BlendSpace receives a
-	# negative forward component and selects its backward animation.
+	# The root remains view-aligned so the locomotion BlendSpace selects its
+	# backward animation rather than turning the character around.
 	player.rotation.y = 0.0
 	player.velocity = Vector3.BACK
-	camera.call("_sync_moving_body_yaw", 1.0)
+	turn.sync_moving_body_yaw(1.0)
 	var backward_body_yaw := float(player.rotation.y)
 	results["backward_keeps_view_facing_body"] = absf(angle_difference(backward_body_yaw, 0.0)) < EPSILON
 	results["backward_velocity_is_not_used_for_body_yaw"] = absf(angle_difference(backward_body_yaw, 0.0)) < EPSILON
+
+	# A sharp running turn should follow the actual velocity without the old
+	# 360-degree-per-second body cap lagging behind it.
+	player.velocity = Vector3(1.0, 0.0, 0.5)
+	player.rotation.y = 0.0
+	look.set_base_yaw(0.0)
+	turn.sync_moving_body_yaw(0.25)
+	var run_turn_body_yaw := float(player.rotation.y)
+	results["run_turn_follows_actual_velocity"] = absf(
+		angle_difference(run_turn_body_yaw, atan2(-player.velocity.x, -player.velocity.z))
+	) < EPSILON
+	results["run_turn_does_not_trigger_in_place_turn"] = not turn.is_turning()
 
 	# A large view/body mismatch must interrupt locomotion and keep the turn
 	# active even though horizontal velocity remains non-zero.
@@ -101,9 +132,104 @@ func _run() -> void:
 			"_is_turn_lower_body_path", NodePath("Skeleton3D:mixamorig_RightArm")
 	))
 	turn.call("_cancel_turn")
+	look.set_base_yaw(deg_to_rad(75.0))
+	player.rotation.y = 0.0
+	player.velocity = Vector3.ZERO
+	turn.call("_on_landed")
+	results["landing_queues_body_yaw_blend"] = turn.get("_yaw_blend_remaining") > 0.0
+	player.is_ragdolled = true
+	turn.call("_physics_process", 0.1)
+	results["ragdoll_cancels_landing_yaw_blend"] = is_zero_approx(player.rotation.y) \
+			and is_zero_approx(turn.get("_yaw_blend_remaining"))
+	player.is_ragdolled = false
 
 	map.queue_free()
 	_finish(results)
+
+
+func _check_sprint_and_gait(player: BasePlayer, results: Dictionary) -> void:
+	var movement := player.movement_controller
+	var config := player.player_config.movement_config
+	var tree := player.model_manager.animation_tree
+	var gait_path := PlayerAnimationController.PARAM_GROUND_GAIT
+
+	Input.action_press("move_forward")
+	for _frame in 45:
+		await get_tree().physics_frame
+	results["default_pace_walks"] = not movement.is_sprinting() and is_equal_approx(movement.get_max_speed(), config.walk_speed)
+	results["default_gait_walks"] = float(tree.get(gait_path)) < -0.85
+
+	Input.action_press("sprint")
+	for _frame in 2:
+		await get_tree().physics_frame
+	results["sprint_starts_with_held_input"] = movement.is_sprinting()
+	Input.action_release("sprint")
+	for _frame in 2:
+		await get_tree().physics_frame
+	results["short_tap_has_no_latched_run"] = not movement.is_sprinting() and not movement.is_running() \
+			and is_equal_approx(movement.get_max_speed(), config.walk_speed)
+
+	Input.action_press("sprint")
+	var accelerated_through_run := false
+	for _frame in 105:
+		await get_tree().physics_frame
+		accelerated_through_run = accelerated_through_run or absf(float(tree.get(gait_path))) < 0.25
+	results["holding_shift_targets_sprint_speed"] = movement.is_sprinting() and not movement.is_running() \
+			and is_equal_approx(movement.get_max_speed(), config.sprint_speed)
+	results["sprint_blends_through_run"] = accelerated_through_run and float(tree.get(gait_path)) > 0.6
+
+	Input.action_release("sprint")
+	var decelerated_through_run := false
+	for _frame in 105:
+		await get_tree().physics_frame
+		decelerated_through_run = decelerated_through_run or absf(float(tree.get(gait_path))) < 0.25
+		if _frame == 1:
+			results["release_immediately_targets_walk_speed"] = not movement.is_sprinting() \
+					and is_equal_approx(movement.get_max_speed(), config.walk_speed)
+	results["release_blends_back_through_run"] = decelerated_through_run and float(tree.get(gait_path)) < -0.85
+	results["walking_does_not_consume_sprint_stamina"] = player.stamina_system.get("_movement_state") == StaminaSystem.MovementState.IDLE
+
+	Input.action_press("sprint")
+	for _frame in 2:
+		await get_tree().physics_frame
+	var sprinting_before_crouch := movement.is_sprinting()
+	player.stance_controller.transition_to_stance(1.0)
+	results["crouch_request_immediately_ends_sprint"] = sprinting_before_crouch and not movement.is_sprinting()
+	for _frame in 2:
+		await get_tree().physics_frame
+	results["held_shift_does_not_restart_sprint_during_crouch"] = not movement.is_sprinting()
+	Input.action_release("sprint")
+	player.stance_controller.set_stance(0.0)
+	Input.action_release("move_forward")
+	for _frame in 30:
+		await get_tree().physics_frame
+
+
+func _check_ai_paces(player: BasePlayer, results: Dictionary) -> void:
+	var bot := BasePlayer.new()
+	bot.is_ai_player = true
+	bot.controllable = false
+	bot.player_config = PlayerConfig.new()
+	bot.player_config.movement_config = player.player_config.movement_config
+	bot.position = Vector3(12.0, 3.0, 0.0)
+	add_child(bot)
+	var movement := bot.movement_controller
+	bot.set_ai_input(Vector3.FORWARD, true)
+	for _frame in 2:
+		await get_tree().physics_frame
+	results["ai_can_request_run"] = movement.is_running() and is_equal_approx(movement.get_max_speed(), bot.player_config.run_speed)
+
+	bot.set_ai_input(Vector3.FORWARD, true, true)
+	for _frame in 2:
+		await get_tree().physics_frame
+	results["ai_can_request_sprint"] = movement.is_sprinting()
+
+	bot.set_ai_input(Vector3.FORWARD, true)
+	for _frame in 2:
+		await get_tree().physics_frame
+	results["ai_can_return_from_sprint_to_run"] = movement.is_running() \
+			and bot.stamina_system.get("_movement_state") == StaminaSystem.MovementState.RUNNING
+	bot.queue_free()
 
 
 func _find_player(node: Node) -> Node:

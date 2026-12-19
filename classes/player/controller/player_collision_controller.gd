@@ -34,6 +34,7 @@ var _body: CharacterBody3D
 var _config: MovementConfig
 var _envelope_provider: Callable
 var _envelope_sampling_enabled: bool = true
+var _envelope_resume_frames: int = 0
 var _collision_shape: CollisionShape3D
 var _floor_y: float = 0.0
 var _fallback_height: float = 1.8
@@ -76,6 +77,39 @@ func set_envelope_sampling_enabled(enabled: bool) -> void:
 	_has_sampled_envelope = false
 	_sample_elapsed = INF
 	_fallback_dirty = true
+
+
+func on_prone_transition_changed(transitioning: bool, prone: bool) -> void:
+	if transitioning or prone:
+		_envelope_resume_frames = 0
+		set_envelope_sampling_enabled(false)
+	else:
+		# Let the post-prone animation reach the skeleton before fitting it.
+		_envelope_resume_frames = 2
+
+
+func update_envelope_sampling(pose_settled: bool) -> void:
+	if _envelope_resume_frames <= 0 or not pose_settled:
+		return
+	_envelope_resume_frames -= 1
+	if _envelope_resume_frames == 0:
+		set_envelope_sampling_enabled(true)
+
+
+func set_body_collision_enabled(enabled: bool) -> void:
+	for child in _body.get_children():
+		if child is CollisionShape3D:
+			child.disabled = not enabled
+
+
+func apply_stance_geometry(stance: float, prone_blend: float) -> void:
+	var standing_height := _config.collision_shape_height
+	var non_prone_height := lerpf(standing_height, _config.crouch_capsule_height, stance)
+	var non_prone_center := _config.collision_shape_y_offset + (non_prone_height - standing_height) * 0.5
+	set_fallback_geometry(
+		lerpf(non_prone_height, _config.prone_capsule_height, prone_blend),
+		lerpf(non_prone_center, _config.prone_collision_y_offset, prone_blend)
+	)
 
 
 func set_fallback_geometry(height: float, center_y: float) -> void:

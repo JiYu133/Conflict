@@ -5,7 +5,7 @@
 
 ## 功能概述
 
-根据玩家运动状态驱动 `AnimationPlayer`，内部维护一个七状态显式状态机（IDLE / WALK / RUN / JUMP / FALL / LAND / DEATH），通过监听 `PlayerMovementController` 和 `BasePlayer` 的信号触发状态转换，避免因每帧轮询导致的动画抖动。
+通过 `AnimationTree` 驱动地面移动、跳跃、落地和转身。地面状态由实际移动和姿态决定，跳跃、落地、死亡及复活由组件信号驱动。
 
 ## 初始化
 
@@ -14,7 +14,7 @@
 - **调用时机：** 由 `BasePlayer` 在模型加载完成后调用，需保证 `PlayerModelManager.animator` 已有效。
 - **参数：**
   - `player` — `CharacterBody3D` 实例，用于查询 `is_on_floor()` 和速度。
-  - `movement` — `PlayerMovementController`，提供 `jumped` / `landed` / `started_running` / `stopped_running` 信号及 `is_running()` 方法。
+  - `movement` — `PlayerMovementController`，提供 `jumped`、`landed` 信号，以及姿态、方向和步态查询。
   - `model_manager` — `PlayerModelManager`，从中取得 `animator` 引用。
 - 使用 `is_connected()` 守卫防止热重载时信号重复连接。
 - 初始化结束后自动过渡到 `IDLE` 状态。
@@ -36,17 +36,23 @@
 | 状态 | 对应动画常量 | 进入条件 |
 |------|------------|---------|
 | `IDLE` | `"idle"` | 地面静止（水平速度² ≤ 0.04） |
-| `WALK` | `"walk"` | 地面移动且未奔跑 |
-| `RUN` | `"run"` | 收到 `started_running` 信号且不在空中/死亡 |
+| `WALK` | `"Walk"` | 本地站姿移动，按速度混合三种步态。AI 步行时播放步行 |
+| `CROUCH_WALK` | `"CrouchWalk"` | 蹲姿地面移动 |
+| `RUN` | `"Run"` | AI 主动小跑 |
+| `SPRINT` | `"Sprint"` | AI 疾跑，或本地模型无法建立速度混合时的疾跑回退 |
 | `JUMP` | `"jump"` | 收到 `jumped` 信号 |
 | `FALL` | `"fall"` | 离开地面且未处于跳跃状态（被动坠落） |
 | `LAND` | `"land"` | 收到 `landed` 信号，持续 0.3 秒后自动恢复 |
 | `DEATH` | `"death"` | 收到 `died` 信号，不做任何自动切换 |
 
+## 本地步行与疾跑过渡
+
+初始化时，如果模型提供 Walk、Run、Sprint 的八方向混合空间，控制器会在该角色的 `Walk` 节点内建立三段速度混合。以 `walk_speed`、`run_speed`、`sprint_speed` 分别对应步行、小跑和疾跑，使用平滑后的实际水平速度插值。按住或松开 Shift 只改变速度目标，小跑动画随加速或减速自然经过。
+
 ## 依赖关系
 
 - **依赖：**
-  - `PlayerMovementController` — 监听 `jumped` / `landed` / `started_running` / `stopped_running` 信号，调用 `is_running()`
+  - `PlayerMovementController` — 提供 `jumped`、`landed` 信号和移动状态
   - `PlayerModelManager` — 获取 `AnimationPlayer` 引用
   - `BasePlayer`（`CharacterBody3D`）— 监听 `died` / `revived` 信号，查询 `is_on_floor()` 和 `velocity`
   - `GlobalLogger` — 用于调试日志输出
