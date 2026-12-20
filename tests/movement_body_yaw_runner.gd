@@ -21,6 +21,10 @@ func _run() -> void:
 	results["scene_loaded"] = true
 
 	var map := packed.instantiate()
+	# The grass scatter preview is unrelated to these physics checks.
+	var grass_scatter := map.get_node_or_null("ScatterGrassTrial")
+	if grass_scatter:
+		grass_scatter.free()
 	add_child(map)
 	# The test map's terrain asset has no collision in headless runs, so provide
 	# a simple floor for the player's normal physics and turn-controller paths.
@@ -58,6 +62,7 @@ func _run() -> void:
 		return
 
 	await _check_sprint_and_gait(player, results)
+	await _check_stamina_recovery(player, results)
 	await _check_ai_paces(player, results)
 
 	# Strafing makes the lower body follow horizontal velocity while the spine
@@ -94,17 +99,16 @@ func _run() -> void:
 	results["backward_keeps_view_facing_body"] = absf(angle_difference(backward_body_yaw, 0.0)) < EPSILON
 	results["backward_velocity_is_not_used_for_body_yaw"] = absf(angle_difference(backward_body_yaw, 0.0)) < EPSILON
 
-	# A sharp running turn should follow the actual velocity without the old
-	# 360-degree-per-second body cap lagging behind it.
+	# A sharp turn while moving should follow the actual velocity without lag.
 	player.velocity = Vector3(1.0, 0.0, 0.5)
 	player.rotation.y = 0.0
 	look.set_base_yaw(0.0)
 	turn.sync_moving_body_yaw(0.25)
-	var run_turn_body_yaw := float(player.rotation.y)
-	results["run_turn_follows_actual_velocity"] = absf(
-		angle_difference(run_turn_body_yaw, atan2(-player.velocity.x, -player.velocity.z))
+	var moving_turn_body_yaw := float(player.rotation.y)
+	results["moving_turn_follows_actual_velocity"] = absf(
+		angle_difference(moving_turn_body_yaw, atan2(-player.velocity.x, -player.velocity.z))
 	) < EPSILON
-	results["run_turn_does_not_trigger_in_place_turn"] = not turn.is_turning()
+	results["moving_turn_does_not_trigger_in_place_turn"] = not turn.is_turning()
 
 	# A large view/body mismatch must interrupt locomotion and keep the turn
 	# active even though horizontal velocity remains non-zero.
@@ -112,7 +116,7 @@ func _run() -> void:
 	player.rotation.y = 0.0
 	player.velocity = Vector3.FORWARD
 	look.set_base_yaw(deg_to_rad(150.0))
-	animation.call("_transition", PlayerAnimationController.State.RUN)
+	animation.call("_transition", PlayerAnimationController.State.WALK)
 	turn.call("_try_start_turn")
 	var forced_snapshot: Dictionary = turn.get_debug_snapshot()
 	results["fast_moving_turn_is_forced"] = bool(forced_snapshot.get("turning", false)) \
@@ -149,15 +153,20 @@ func _run() -> void:
 
 func _check_sprint_and_gait(player: BasePlayer, results: Dictionary) -> void:
 	var movement := player.movement_controller
+	var stamina_system := player.stamina_system
 	var config := player.player_config.movement_config
 	var tree := player.model_manager.animation_tree
 	var gait_path := PlayerAnimationController.PARAM_GROUND_GAIT
+	var midpoint_speed := lerpf(config.walk_speed, config.sprint_speed, 0.5)
+	results["gait_blend_center_comes_from_walk_and_sprint"] = is_zero_approx(
+			float(player.animation_controller.call("_get_ground_gait_blend", midpoint_speed)))
 
 	Input.action_press("move_forward")
 	for _frame in 45:
 		await get_tree().physics_frame
 	results["default_pace_walks"] = not movement.is_sprinting() and is_equal_approx(movement.get_max_speed(), config.walk_speed)
 	results["default_gait_walks"] = float(tree.get(gait_path)) < -0.85
+	results["full_stamina_stays_full_while_walking"] = is_equal_approx(stamina_system.stamina, stamina_system.max_stamina)
 
 	Input.action_press("sprint")
 	for _frame in 2:
@@ -166,19 +175,22 @@ func _check_sprint_and_gait(player: BasePlayer, results: Dictionary) -> void:
 	Input.action_release("sprint")
 	for _frame in 2:
 		await get_tree().physics_frame
-	results["short_tap_has_no_latched_run"] = not movement.is_sprinting() and not movement.is_running() \
+	results["short_tap_returns_to_walk"] = not movement.is_sprinting() \
 			and is_equal_approx(movement.get_max_speed(), config.walk_speed)
 
 	Input.action_press("sprint")
+	var stamina_before_sprint := stamina_system.stamina
 	var accelerated_through_run := false
 	for _frame in 105:
 		await get_tree().physics_frame
 		accelerated_through_run = accelerated_through_run or absf(float(tree.get(gait_path))) < 0.25
-	results["holding_shift_targets_sprint_speed"] = movement.is_sprinting() and not movement.is_running() \
+	results["holding_shift_targets_sprint_speed"] = movement.is_sprinting() \
 			and is_equal_approx(movement.get_max_speed(), config.sprint_speed)
 	results["sprint_blends_through_run"] = accelerated_through_run and float(tree.get(gait_path)) > 0.6
+	results["sprinting_consumes_stamina"] = stamina_system.stamina < stamina_before_sprint
 
 	Input.action_release("sprint")
+	var stamina_after_sprint := stamina_system.stamina
 	var decelerated_through_run := false
 	for _frame in 105:
 		await get_tree().physics_frame
@@ -186,8 +198,8 @@ func _check_sprint_and_gait(player: BasePlayer, results: Dictionary) -> void:
 		if _frame == 1:
 			results["release_immediately_targets_walk_speed"] = not movement.is_sprinting() \
 					and is_equal_approx(movement.get_max_speed(), config.walk_speed)
+			results["walking_recovers_stamina_without_idle_delay"] = stamina_system.stamina > stamina_after_sprint
 	results["release_blends_back_through_run"] = decelerated_through_run and float(tree.get(gait_path)) < -0.85
-	results["walking_does_not_consume_sprint_stamina"] = player.stamina_system.get("_movement_state") == StaminaSystem.MovementState.IDLE
 
 	Input.action_press("sprint")
 	for _frame in 2:
@@ -205,6 +217,42 @@ func _check_sprint_and_gait(player: BasePlayer, results: Dictionary) -> void:
 		await get_tree().physics_frame
 
 
+func _check_stamina_recovery(player: BasePlayer, results: Dictionary) -> void:
+	var stamina_system := player.stamina_system
+	var stamina_config := player.player_config.stamina_config
+	var breath_samples: Array[float] = []
+	var record_breath := func(intensity: float) -> void: breath_samples.append(intensity)
+	stamina_system.breath_intensity_changed.connect(record_breath)
+
+	# Enough stamina to enter sprint from a walk, but only for a few ticks.
+	stamina_system.stamina = 0.5
+	Input.action_press("move_forward")
+	Input.action_press("sprint")
+	for _frame in 12:
+		await get_tree().physics_frame
+	results["exhaustion_ends_sprint_with_input_held"] = stamina_system.is_exhausted() \
+			and not player.movement_controller.is_sprinting() and not stamina_system.allows_sprint()
+	results["low_stamina_starts_breathing"] = not breath_samples.is_empty() and breath_samples[0] > 0.0
+	Input.action_release("sprint")
+	for _frame in 200:
+		await get_tree().physics_frame
+		if stamina_system.get_stamina_pct() >= stamina_config.breath_signal_threshold:
+			break
+	results["walking_recovers_from_exhaustion"] = not stamina_system.is_exhausted() and stamina_system.allows_sprint()
+	results["recovery_stops_breathing"] = breath_samples.size() >= 2 and is_zero_approx(breath_samples[-1])
+	stamina_system.breath_intensity_changed.disconnect(record_breath)
+	Input.action_release("move_forward")
+	for _frame in 20:
+		await get_tree().physics_frame
+	var stopped_stamina := stamina_system.stamina
+	for _frame in 10:
+		await get_tree().physics_frame
+	results["idle_recovery_respects_delay"] = is_equal_approx(stamina_system.stamina, stopped_stamina)
+	for _frame in 65:
+		await get_tree().physics_frame
+	results["idle_recovers_after_delay"] = stamina_system.stamina > stopped_stamina
+
+
 func _check_ai_paces(player: BasePlayer, results: Dictionary) -> void:
 	var bot := BasePlayer.new()
 	bot.is_ai_player = true
@@ -214,21 +262,29 @@ func _check_ai_paces(player: BasePlayer, results: Dictionary) -> void:
 	bot.position = Vector3(12.0, 3.0, 0.0)
 	add_child(bot)
 	var movement := bot.movement_controller
+	for _frame in 120:
+		await get_tree().physics_frame
+		if bot.is_on_floor():
+			break
+	bot.set_ai_input(Vector3.FORWARD)
+	for _frame in 2:
+		await get_tree().physics_frame
+	results["ai_default_input_targets_walk_speed"] = not movement.is_sprinting() \
+			and is_equal_approx(movement.get_max_speed(), bot.player_config.walk_speed)
+
 	bot.set_ai_input(Vector3.FORWARD, true)
 	for _frame in 2:
 		await get_tree().physics_frame
-	results["ai_can_request_run"] = movement.is_running() and is_equal_approx(movement.get_max_speed(), bot.player_config.run_speed)
+	results["ai_can_request_sprint"] = movement.is_sprinting() \
+			and is_equal_approx(movement.get_max_speed(), bot.player_config.sprint_speed)
 
-	bot.set_ai_input(Vector3.FORWARD, true, true)
+	var stamina_after_sprint := bot.stamina_system.stamina
+	bot.set_ai_input(Vector3.FORWARD)
 	for _frame in 2:
 		await get_tree().physics_frame
-	results["ai_can_request_sprint"] = movement.is_sprinting()
-
-	bot.set_ai_input(Vector3.FORWARD, true)
-	for _frame in 2:
-		await get_tree().physics_frame
-	results["ai_can_return_from_sprint_to_run"] = movement.is_running() \
-			and bot.stamina_system.get("_movement_state") == StaminaSystem.MovementState.RUNNING
+	results["ai_can_return_from_sprint_to_walk"] = not movement.is_sprinting() \
+			and is_equal_approx(movement.get_max_speed(), bot.player_config.walk_speed)
+	results["ai_non_sprint_movement_recovers_stamina"] = bot.stamina_system.stamina > stamina_after_sprint
 	bot.queue_free()
 
 

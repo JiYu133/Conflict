@@ -154,7 +154,7 @@ Brain 提供的瞄准相关工具：`get_eye_position()`、`get_target_aim_point
 | 分组 | 关键字段 | 作用 |
 |---|---|---|
 | Perception | `perception_distance` / `field_of_view_degrees` / `reaction_time` / `target_memory_time` / `aggression` | 何时发现、多快反应、记多久 |
-| Movement | `chase_distance` / `replan_interval` / `local_avoidance_distance` / `run_to_objective` / `crouch_in_combat` | 推进方式与重规划频率 |
+| Movement | `chase_distance` / `replan_interval` / `local_avoidance_distance` / `sprint_when_retreating` / `crouch_in_combat` | 寻路重规划、撤退冲刺与战斗姿态 |
 | Fire Control | `weapon_distance` / `aim_error_degrees` / `burst_length` / `fire_interval` / `minimum_ammo_ratio` | 交火距离、精度与节奏 |
 | Team Tactics | 掩护/突击分配相关、`search_duration` | 小队协同行为 |
 

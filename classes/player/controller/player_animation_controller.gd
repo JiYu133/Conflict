@@ -34,7 +34,6 @@ const PRONE_LOCOMOTION_BLEND_TIME := 0.16
 const PARAM_PLAYBACK           := "parameters/playback"
 const PARAM_WALK_BLEND         := "parameters/Walk/blend_position"
 const PARAM_CROUCH_WALK_BLEND  := "parameters/CrouchWalk/blend_position"
-const PARAM_RUN_BLEND          := "parameters/Run/blend_position"
 const PARAM_SPRINT_BLEND       := "parameters/Sprint/blend_position"
 const PARAM_GROUND_GAIT        := "parameters/Walk/Gait/blend_amount"
 const PARAM_GROUND_WALK_BLEND  := "parameters/Walk/Walk/blend_position"
@@ -56,7 +55,6 @@ enum State {
 	IDLE,
 	WALK,
 	CROUCH_WALK,
-	RUN,
 	SPRINT,
 	JUMP,
 	FALL,
@@ -498,7 +496,7 @@ func _process(delta: float) -> void:
 	if _is_turn_state(_state):
 		return
 
-	# 落地过渡计时：倒计时结束后按地面速度决定切回 IDLE/WALK/RUN
+	# 落地过渡计时：倒计时结束后重新确定地面动画。
 	if _state == State.LAND:
 		_land_timer -= delta
 		if _land_timer <= 0.0:
@@ -559,10 +557,8 @@ func _update_blend_positions(delta: float) -> void:
 	_last_blend_vel = vel_2d
 
 	# 各混合空间按各自步态的最大速度归一化：
-	# 以 walk_speed 行走时 Walk 空间应采样到单位圆上（满幅行走姿态），
-	# 统一除以 run_speed 会让行走姿态被稀释产生滑步
+	# 以 walk_speed 行走时 Walk 空间应采样到单位圆上（满幅行走姿态）。
 	var walk_blend := (vel_2d / maxf(_config.walk_speed, 0.001)).limit_length(1.0)
-	var run_blend := (vel_2d / maxf(_config.run_speed, 0.001)).limit_length(1.0)
 	var sprint_blend := (vel_2d / maxf(_config.sprint_speed, 0.001)).limit_length(1.0)
 	# 蹲走 BlendSpace 坐标系与普通走路旋转了 90°（Mixamo 蹲走前进方向为 +X）
 	# vel_2d = (right, forward)，需转为 (forward, -right)
@@ -572,20 +568,21 @@ func _update_blend_positions(delta: float) -> void:
 	_animation_tree.set(PARAM_CROUCH_WALK_BLEND, crouch_blend)
 	if _speed_blended_locomotion:
 		_animation_tree.set(PARAM_GROUND_WALK_BLEND, walk_blend)
-		_animation_tree.set(PARAM_GROUND_RUN_BLEND, run_blend)
+		# 中间动画取步行和冲刺速度的中点，与 Gait 混合节点的中心对应。
+		var blend_speed := lerpf(_config.walk_speed, _config.sprint_speed, 0.5)
+		var intermediate_blend := (vel_2d / maxf(blend_speed, 0.001)).limit_length(1.0)
+		_animation_tree.set(PARAM_GROUND_RUN_BLEND, intermediate_blend)
 		_animation_tree.set(PARAM_GROUND_SPRINT_BLEND, sprint_blend)
 		_animation_tree.set(PARAM_GROUND_GAIT, _get_ground_gait_blend(vel_2d.length()))
 	else:
 		_animation_tree.set(PARAM_WALK_BLEND, walk_blend)
-		_animation_tree.set(PARAM_RUN_BLEND, run_blend)
 		_animation_tree.set(PARAM_SPRINT_BLEND, sprint_blend)
 
 
 func _get_ground_gait_blend(speed: float) -> float:
 	var walk_speed := _config.walk_speed
-	var run_speed := clampf(_config.run_speed, walk_speed, maxf(walk_speed, _config.sprint_speed))
-	var speed_range := run_speed - walk_speed if speed < run_speed else _config.sprint_speed - run_speed
-	return clampf((speed - run_speed) / maxf(speed_range, 0.001), -1.0, 1.0)
+	var speed_range := maxf(_config.sprint_speed - walk_speed, 0.001)
+	return lerpf(-1.0, 1.0, clampf((speed - walk_speed) / speed_range, 0.0, 1.0))
 
 
 # 信号回调 ──────────────────────────────────────────────────
@@ -635,14 +632,12 @@ func resume_locomotion() -> void:
 
 # 内部工具 ──────────────────────────────────────────────────
 
-# 根据当前速度、奔跑状态和姿态决定地面应处于哪个状态
+# 根据当前速度、冲刺状态和姿态决定地面动画。
 func _resolve_ground_state() -> State:
 	if not _player:
 		return State.IDLE
 	if not _speed_blended_locomotion and _movement and _movement.is_sprinting():
 		return State.SPRINT
-	if _movement and _movement.is_running():
-		return State.RUN
 
 	var h_speed_sq := _player.velocity.x * _player.velocity.x + _player.velocity.z * _player.velocity.z
 	var is_crouching: bool = is_instance_valid(_movement) and _movement.is_crouched_locomotion()
@@ -930,7 +925,6 @@ func _state_to_sm_name(state: State) -> String:
 		State.IDLE:        return SM_IDLE
 		State.WALK:        return SM_WALK
 		State.CROUCH_WALK: return SM_CROUCH_WALK
-		State.RUN:         return SM_RUN
 		State.SPRINT:      return SM_SPRINT
 		State.JUMP:        return SM_JUMP
 		State.FALL:        return SM_FALL

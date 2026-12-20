@@ -287,7 +287,7 @@ channel_length = clamp(
 | `get_collision_envelope()` | `AABB` | 合并当前全部 BodyHitbox，返回玩家局部空间的纯数据 3D 包络；不暴露 hitbox 节点 |
 | `get_movement_speed_multiplier()` | `float` | 后续阶段接口，当前 `1.0` |
 | `get_aim_stability_multiplier()` | `float` | 后续阶段接口，当前 `1.0` |
-| `can_sprint()` | `bool` | 后续阶段接口，当前 `true` |
+| `can_sprint()` | `bool` | 血量过低、腿部骨折或腿部动脉正在出血时禁止冲刺；同时检查[体力限制](StaminaSystem.md) |
 
 ### 结构损伤
 

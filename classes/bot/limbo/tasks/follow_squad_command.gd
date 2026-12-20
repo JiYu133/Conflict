@@ -28,16 +28,16 @@ func _tick(delta: float) -> Status:
 			var destination := source.global_position if source else brain.squad.objective_position
 			brain.move_to(destination, brain.default_profile, delta)
 		AIBlackboard.SquadCommand.MOVE_TO_OBJECTIVE:
-			brain.move_to(brain.squad.objective_position, brain.default_profile, delta, true)
+			brain.move_to(brain.squad.objective_position, brain.default_profile, delta)
 		AIBlackboard.SquadCommand.ADVANCE, AIBlackboard.SquadCommand.ATTACK:
-			brain.move_to(info.command_position, brain.combat_profile, delta, true)
+			brain.move_to(info.command_position, brain.combat_profile, delta)
 		AIBlackboard.SquadCommand.HOLD:
 			brain.stop()
 			if brain.target and is_instance_valid(brain.target):
 				brain.face(brain.target.global_position)
 		AIBlackboard.SquadCommand.FALL_BACK:
 			var destination := source.global_position if source else brain.squad.extraction_position
-			brain.move_to(destination, brain.retreat_profile, delta, true)
+			brain.move_to(destination, brain.retreat_profile, delta)
 		_:
 			return FAILURE
 	return RUNNING

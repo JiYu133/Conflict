@@ -103,35 +103,24 @@ func initialize(
 
 ---
 
-## 程序化摄像机效果层
+## 摄像机表现
 
-所有效果在 `_process(delta)` 中独立计算，最终以加法合成到摄像机变换。位置偏移（`pos_offset`）由层 1、2、3 求和后写入 `_active_camera.position`；旋转偏移由层 4 叠加到 `_vertical_angle` 后写入 `_active_camera.rotation.x`；Z 轴倾斜由层 5 在 `_process` 末尾统一写入 `_active_camera.rotation.z`（不在 `_update_tilt` 内部写，统一由 `_process` 负责）。
+### 头部位置稳定
 
-### 层 1：头部摆动（Head Bob）
+镜头位置跟随模型的摄像机挂点，水平和垂直弹簧使用 `CameraConfig.spring_stiffness_h/v` 与 `spring_damping_h/v` 平滑头部移动。步行与冲刺的速度和步态参数由 `MovementConfig` 管理。
 
-**控制开关：** `CameraConfig.bob_enabled`
-
-基于角色水平速度驱动垂直正弦轨迹，模拟步伐重心起伏：
-
-- 相位累加速率根据速度自动切换行走频率（`bob_frequency_walk`）和奔跑频率（`bob_frequency_run`）；切换阈值为 `walk_speed_reference × bob_run_threshold_multiplier`。
-- 振幅随水平速度线性缩放（`speed_t = h_speed / max_speed_reference`），低速轻微、高速明显。
-- 离地或速度低于 `bob_min_speed` 时，偏移以 `bob_return_speed` 速率 lerp 归零，相位同步重置，避免下次落地时跳跃。
-- **注意：** `bob_return_speed` 的 lerp 无 clamp 保护，帧率极低时可能产生过冲，见 `CameraConfig` 注意事项。
-
-相关配置键：`bob_enabled`、`bob_min_speed`、`bob_run_threshold_multiplier`、`bob_frequency_walk`、`bob_frequency_run`、`bob_amplitude_vertical`、`bob_return_speed`、`walk_speed_reference`、`max_speed_reference`
-
-### 层 2：呼吸摆动（Breathing）
+### 呼吸摆动（Breathing）
 
 **控制开关：** `CameraConfig.breathe_enabled`
 
 静止或低速时叠加低频 sine 漂移，模拟持枪自然呼吸感：
 
 - 垂直分量为全频 `sin(phase × TAU)`，水平分量为半频 `sin(phase × TAU × 0.5)`。
-- 权重 `weight = 1 - clamp(h_speed / breathe_max_speed, 0, 1)`：速度超过 `breathe_max_speed` 时效果线性淡出，与头部摆动层平滑交接，两者不会同时全强度叠加。
+- 权重 `weight = 1 - clamp(h_speed / breathe_max_speed, 0, 1)`：随速度增加线性淡出。
 
 相关配置键：`breathe_frequency`、`breathe_amplitude_vertical`、`breathe_amplitude_horizontal`、`breathe_max_speed`
 
-### 层 3：落地冲击（Landing Impact）
+### 落地冲击（Landing Impact）
 
 **控制开关：** `CameraConfig.land_impact_enabled`
 
@@ -143,7 +132,7 @@ func initialize(
 
 相关配置键：`land_impact_impulse`、`land_impact_velocity_scale`、`land_impact_stiffness`、`land_impact_damping`、`land_pitch_impulse`、`land_pitch_stiffness`、`land_pitch_damping`、`jump_lift_impulse`、`jump_pitch_impulse`
 
-### 层 4：后座（Recoil）
+### 后座（Recoil）
 
 **依赖：** 外部通过 `set_recoil_component()` 注入 `RecoilComponent`
 
@@ -152,18 +141,6 @@ func initialize(
 - **垂直后座（pitch）：** 叠加视觉弹簧角度，不修改 `_vertical_angle`。
 - **水平后座（yaw）：** 叠加视觉弹簧角度，不修改 `_view_yaw`、玩家 yaw 或弹道方向。
 - **ADS：** 使用 `recoil_ads_stiffness_multiplier` 提高镜头回正刚度；不改变武器物理冲量。
-
-### 层 5：速度倾斜（Tilt）
-
-**控制开关：** `CameraConfig.tilt_enabled`
-
-根据角色局部坐标系的横向速度，将摄像机沿 Z 轴轻微倾斜，模拟重心偏移感：
-
-- 将世界空间速度转换到玩家局部坐标系，取 X 分量（向右为正）。
-- 目标倾斜角：`-clamp(lateral_speed / max_speed_reference, -1, 1) × tilt_max_angle`（方向取反：向右跑 → 相机左倾）。
-- 以 `tilt_speed` 平滑 lerp 到目标角度，结果存入 `_tilt_angle`；`_process` 末尾统一将其写入 `_active_camera.rotation.z`。
-
-相关配置键：`tilt_max_angle`、`tilt_speed`、`max_speed_reference`
 
 ### 武器晃动（Weapon Sway）
 

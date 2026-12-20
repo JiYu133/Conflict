@@ -5,14 +5,11 @@ extends Node
 
 signal jumped
 signal landed
-## AI 请求的小跑步态。
-signal started_running
-signal stopped_running
-## 按住冲刺输入或 AI 请求疾跑时激活。
+## 按住冲刺输入或 AI 请求冲刺时激活。
 signal started_sprinting
 signal stopped_sprinting
 
-enum Pace { WALK, RUN, SPRINT }
+enum Pace { WALK, SPRINT }
 
 enum LocomotionMode {
 	STAND,
@@ -52,7 +49,6 @@ var _ai_motion_velocity: Vector3 = Vector3.ZERO
 ## calculation as keyboard input; it never writes a world velocity directly.
 var _ai_input_active: bool = false
 var _ai_input_direction: Vector3 = Vector3.ZERO
-var _ai_input_running: bool = false
 var _ai_input_sprinting: bool = false
 var _prone_roll_cooldown: float = 0.0
 var _prone_roll_timer: float = 0.0
@@ -65,9 +61,6 @@ var _prone_rolling: bool = false
 var _prone_roll_direction: float = 0.0
 var _prone_roll_world_direction: Vector3 = Vector3.ZERO
 
-
-func is_running() -> bool:
-	return _pace == Pace.RUN
 
 func is_sprinting() -> bool:
 	return _pace == Pace.SPRINT
@@ -145,8 +138,6 @@ func get_max_speed() -> float:
 func _get_ground_speed() -> float:
 	if is_sprinting():
 		return _config.sprint_speed
-	if is_running():
-		return _config.run_speed
 	var stance_value := _player.stance_controller.get_stance_value() if _player and _player.stance_controller else 0.0
 	return lerpf(_config.walk_speed, _config.crouch_speed, stance_value)
 
@@ -181,17 +172,15 @@ func clear_ai_motion() -> void:
 
 
 ## Supplies virtual movement input to the normal player locomotion path.
-func set_ai_input(world_direction: Vector3, running: bool = false, sprinting: bool = false) -> void:
+func set_ai_input(world_direction: Vector3, sprinting: bool = false) -> void:
 	_ai_input_active = true
 	_ai_input_direction = world_direction
-	_ai_input_running = running
 	_ai_input_sprinting = sprinting
 
 
 func clear_ai_input() -> void:
 	_ai_input_active = false
 	_ai_input_direction = Vector3.ZERO
-	_ai_input_running = false
 	_ai_input_sprinting = false
 	clear_locomotion_state()
 
@@ -317,13 +306,9 @@ func _update_ground_velocity(delta: float, view_basis: Basis, has_input: bool) -
 func _apply_gait_wave(delta: float) -> void:
 	var frequency := _config.gait_frequency_walk
 	var amplitude := _config.gait_amplitude_walk
-	match _pace:
-		Pace.RUN:
-			frequency = _config.gait_frequency_run
-			amplitude = _config.gait_amplitude_run
-		Pace.SPRINT:
-			frequency = _config.gait_frequency_sprint
-			amplitude = _config.gait_amplitude_sprint
+	if is_sprinting():
+		frequency = _config.gait_frequency_sprint
+		amplitude = _config.gait_amplitude_sprint
 	_gait_phase = fmod(_gait_phase + delta * frequency, 1.0)
 	var direction := Vector2(_velocity.x, _velocity.z).normalized()
 	var wave := direction * (sin(_gait_phase * TAU) * amplitude)
@@ -376,8 +361,6 @@ func _update_pace(input_dir: Vector2, has_input: bool, ai_driving: bool) -> void
 	elif sprint_held and (ai_driving or not _sprint_suppressed_until_release) \
 			and input_dir.y < -_config.input_dead_zone and _can_sprint():
 		_enter_sprint()
-	elif ai_driving and _ai_input_running and (not _player.stamina_system or _player.stamina_system.allows_run()):
-		_set_pace(Pace.RUN)
 	else:
 		_set_pace(Pace.WALK)
 
@@ -405,23 +388,16 @@ func _exit_sprint() -> void:
 func _set_pace(pace: Pace) -> void:
 	if _pace == pace:
 		return
-	var previous := _pace
 	_pace = pace
-	match previous:
-		Pace.RUN:
-			stopped_running.emit()
-		Pace.SPRINT:
-			stopped_sprinting.emit()
-	match _pace:
-		Pace.RUN:
-			started_running.emit()
-		Pace.SPRINT:
-			started_sprinting.emit()
+	if is_sprinting():
+		started_sprinting.emit()
+	else:
+		stopped_sprinting.emit()
 
 
-func on_stamina_exhausted(stop_running: bool) -> void:
-	if is_sprinting() or (stop_running and is_running()):
-		_set_pace(Pace.WALK)
+func on_stamina_exhausted() -> void:
+	if is_sprinting() and not _can_sprint():
+		_exit_sprint()
 
 
 func clear_locomotion_state() -> void:
@@ -431,7 +407,6 @@ func clear_locomotion_state() -> void:
 	_burst_timer = 0.0
 	_gait_phase = 0.0
 	_had_input = false
-	_ai_input_running = false
 	_ai_input_sprinting = false
 
 

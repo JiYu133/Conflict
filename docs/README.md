@@ -93,11 +93,14 @@ BasePlayer._ready()
 ```
 PlayerMovementController
   jumped          → PlayerAnimationController._on_jumped()
-                  → PlayerCameraController.on_jumped()
+                  → StaminaSystem.on_jumped()
   landed          → PlayerAnimationController._on_landed()
-                  → PlayerCameraController.on_landed()
-  started_running → PlayerAnimationController._on_started_running()
-  stopped_running → PlayerAnimationController._on_stopped_running()
+                  → PlayerTurnController
+  started_sprinting → WeaponManager.on_owner_started_sprinting()
+
+StaminaSystem
+  became_exhausted → PlayerMovementController.on_stamina_exhausted()
+  breath_intensity_changed → PlayerAudioController
 
 BasePlayer
   died            → PlayerAnimationController._on_died()
@@ -130,6 +133,7 @@ BaseWeapon
 | [ModelLookupConfig](player/ModelLookupConfig.md) | `classes/player/config/model_lookup_config.gd` | 模型节点自动查找规则 |
 | [PlayerModelManager](player/PlayerModelManager.md) | `classes/player/player_model_manager.gd` | 模型加载与骨骼缓存 |
 | [PlayerMovementController](player/PlayerMovementController.md) | `classes/player/controller/player_movement_controller.gd` | 移动物理与信号发射 |
+| [StaminaSystem](player/StaminaSystem.md) | `classes/player/system/stamina_system.gd` | 冲刺消耗、体力恢复与喘气 |
 | [PlayerCollisionController](player/PlayerCollisionController.md) | `classes/player/controller/player_collision_controller.gd` | 主碰撞体唯一所有者、3D hitbox 包络动态拟合 |
 | [PlayerCameraController](player/PlayerCameraController.md) | `classes/player/controller/player_camera_controller.gd` | 摄像机挂载与5层程序化效果 |
 | [ScreenPostProcess](player/ScreenPostProcess.md) | `classes/player/system/screen_post_process.gd` | 可独立挂载到 Camera3D 的多效果屏幕后处理模块 |

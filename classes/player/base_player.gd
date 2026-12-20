@@ -342,16 +342,9 @@ func _connect_signals() -> void:
 	collision_controller.transition_blocked.connect(stance_controller.reject_collision_transition)
 	weapon_manager.aim_input_requested.connect(_request_aim)
 	movement_controller.started_sprinting.connect(weapon_manager.on_owner_started_sprinting)
-	# 运动状态 → 体力消耗
-	movement_controller.started_sprinting.connect(stamina_system.on_started_sprinting)
-	movement_controller.stopped_sprinting.connect(stamina_system.on_stopped_sprinting)
-	movement_controller.started_running.connect(stamina_system.on_started_running)
-	movement_controller.stopped_running.connect(stamina_system.on_stopped_running)
+	# 跳跃 → 即时扣除体力；持续消耗和恢复由体力系统读取实际移动状态。
 	movement_controller.jumped.connect(stamina_system.on_jumped)
-	# 体力耗尽 → 根据配置强制退出冲刺和奔跑
-	stamina_system.became_exhausted.connect(func():
-		movement_controller.on_stamina_exhausted(stamina_system.stops_running_when_exhausted())
-	)
+	stamina_system.became_exhausted.connect(movement_controller.on_stamina_exhausted)
 	if screen_effects:
 		health_system.damage_taken.connect(screen_effects._on_damage_taken)
 		health_system.pain_changed.connect(screen_effects._on_pain_changed)
@@ -538,7 +531,7 @@ func _can_use_local_input() -> bool:
 func _can_lean() -> bool:
 	return _can_use_local_input() and not is_ragdolled \
 		and not stance_controller.is_prone_or_transitioning() \
-		and not movement_controller.is_running() and not movement_controller.is_sprinting()
+		and not movement_controller.is_sprinting()
 
 
 func _request_aim(enabled: bool) -> void:
@@ -748,10 +741,10 @@ func stop_ai_player_test_motion() -> bool:
 
 ## Runtime AI virtual input. Movement is calculated by the same locomotion
 ## path used by the player, including stance, stamina, injury and acceleration.
-func set_ai_input(world_direction: Vector3, running: bool = false, sprinting: bool = false) -> bool:
+func set_ai_input(world_direction: Vector3, sprinting: bool = false) -> bool:
 	if not is_ai_player or not movement_controller or not is_alive:
 		return false
-	movement_controller.set_ai_input(world_direction, running, sprinting)
+	movement_controller.set_ai_input(world_direction, sprinting)
 	return true
 
 

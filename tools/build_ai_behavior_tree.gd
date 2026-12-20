@@ -32,7 +32,7 @@ func _build_root() -> BTTask:
 				_composite(BTDynamicSelector.new(), "Hold at extraction or fall back", [
 					_branch("Hold extraction", [_flag("at_extraction")],
 						_task("hold_position", {face_var = &"last_known_enemy_position", profile_context = &"retreat"})),
-					_task("move_to", {destination_var = &"rally_position", profile_context = &"retreat", run = true, sprint = true, release_weapon = true}),
+					_task("move_to", {destination_var = &"rally_position", profile_context = &"retreat", sprint = true, release_weapon = true}),
 				])),
 			_branch("Clear malfunction", [_flag("weapon_malfunction")], _task("clear_malfunction")),
 			_branch("Reload", [_flag("needs_reload")], _task("reload_weapon")),
@@ -48,7 +48,7 @@ func _build_root() -> BTTask:
 				_task("move_to", {destination_var = &"target_position", profile_context = &"combat"})),
 			_branch("Search", [_flag("has_enemy_memory")], _task("search_last_known")),
 			_branch("Move to objective", [_flag("at_objective", false)],
-				_task("move_to", {destination_var = &"objective_position", run = true})),
+				_task("move_to", {destination_var = &"objective_position"})),
 			_task("patrol_area"),
 		]),
 	])

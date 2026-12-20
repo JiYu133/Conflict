@@ -21,8 +21,7 @@
 |------|------|---------|
 | `jumped` | 无 | 玩家按下跳跃键且在地面时 |
 | `landed` | 无 | `is_on_floor()` 出现上升沿（从空中落回地面的第一帧） |
-| `started_running` / `stopped_running` | 无 | AI 进入／退出主动小跑时 |
-| `started_sprinting` / `stopped_sprinting` | 无 | 进入／退出疾跑时 |
+| `started_sprinting` / `stopped_sprinting` | 无 | 进入／退出冲刺时 |
 
 ## 公开属性（Properties）
 
@@ -36,17 +35,17 @@
 
 见"初始化"章节。
 
-### `is_running() -> bool`
+### `set_ai_input(world_direction: Vector3, sprinting: bool = false) -> void`
 
-返回 AI 是否处于主动小跑步态。本地小跑动画由实际速度驱动。
+提交 AI 的移动方向和可选冲刺请求。与本地输入共用步态选择、姿态和体力限制。
 
 ### `is_sprinting() -> bool`
 
-返回当前移动速度目标是否为疾跑速度。
+返回当前移动速度目标是否为冲刺速度。
 
 ### `clear_locomotion_state() -> void`
 
-清除主动步态、疾跑抑制、起步爆发计时、步态相位和“上一帧有输入”等状态。退出疾跑或小跑时发出对应的停止信号。
+恢复默认步态，清除冲刺抑制、起步爆发计时、步态相位和“上一帧有输入”等状态。如果正在冲刺，发出停止信号。
 
 控制器在失去控制权，以及玩家死亡或进入布娃娃状态时清理移动状态。
 
@@ -56,9 +55,9 @@
 
 1. **控制权检查** — 玩家不可控时先清理移动状态；死亡或布娃娃状态直接清零速度，其他接管状态继续应用重力、地面贴合和水平制动后调用 `move_and_slide()`，但不再读取移动输入
 2. **读取输入方向** — 从 `move_left/right/forward/backward` 四轴合成二维输入向量
-3. **选择步态** — 本地角色在有前进输入、站姿允许且满足体力和伤情条件时，按住 Shift（`sprint`）即可疾跑。松开后立即恢复步行速度目标，不保留短按切换状态。AI 可通过虚拟输入主动请求小跑或疾跑。
+3. **选择步态** — 本地角色默认步行。有前进输入、站姿允许且满足体力和伤情条件时，按住 Shift（`sprint`）冲刺；松开后立即恢复步行速度目标。AI 通过虚拟输入请求步态。
 4. **地面水平速度**
-   - 本地玩家使用 `walk_speed` 或 `sprint_speed`。AI 主动小跑时使用 `run_speed`。下蹲速度仍按姿态插值。
+   - 本地玩家与 AI 都使用 `walk_speed` 或 `sprint_speed`。下蹲速度仍按姿态插值。
    - 横向移动乘以 `lateral_speed_ratio`，后退乘以 `backward_speed_ratio`
    - 通过 dot product 计算速度方向与输入方向夹角，进行转向减速
    - 起步边沿触发爆发计时器，短暂提升速度倍率
@@ -71,16 +70,15 @@
 8. **应用移动** — 写入 `_player.velocity` 并调用 `move_and_slide()`，再将碰撞后实际速度同步回 `_velocity`
 9. **落地检测** — 检测 `is_on_floor()` 上升沿并发出 `landed`
 
-松开 Shift 后，速度按地面加速度逐步回落。动画控制器以实际水平速度混合 Walk、Run 和 Sprint，所以小跑动画在加速和减速时都会出现。[PlayerAnimationController](PlayerAnimationController.md)
+松开 Shift 后，实际速度逐步回落。[动画控制器](PlayerAnimationController.md)按实际水平速度混合步行和冲刺之间的动画。[体力系统](StaminaSystem.md)按冲刺状态扣体力；退出冲刺后若仍在地面移动，按步行速率恢复。
 
 ## 依赖关系
 
 - **依赖：** `PlayerConfig`（读取全部速度/物理参数）、`CharacterBody3D`（调用 `move_and_slide()`）、Godot 内置 `Input` 单例
-- **被依赖：** `BasePlayer`（创建并持有引用）、`PlayerCameraController`（监听 `jumped`/`landed` 信号用于落地冲击效果）、`PlayerAnimationController`（查询 `is_running()`）
+- **被依赖：** `BasePlayer`（创建并持有引用）、`PlayerAnimationController`（读取步态和跳跃／落地信号）、`StaminaSystem`（读取冲刺状态并监听 `jumped`）
 
 ## 注意事项
 
-- 步态波动直接修改速度向量，会影响 `PlayerCameraController` 读取的速度值，进而轻微影响头部摆动振幅计算。
 - 转向减速公式使用世界空间 XZ 平面的二维 dot product，急转弯（≈90°）约损失 35–50% 速度，取决于 `turn_decel_factor` 的值。
 - `_velocity` 在每帧末从 `_player.velocity` 同步回来，确保碰撞响应（如撞墙停速）被正确反映到下一帧的计算中。
 - 玩家暂时不可控但仍存活时，水平制动不依赖 `is_on_floor()`：即使角色在空中或斜坡判定过渡中打开菜单，也会持续消化已有 XZ 速度，避免无输入滑行。

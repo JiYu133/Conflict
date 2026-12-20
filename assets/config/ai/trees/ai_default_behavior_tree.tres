@@ -49,7 +49,6 @@ children = [SubResource("BTCondition_d81u7"), SubResource("BTAction_0u7yi")]
 script = ExtResource("4_68a7f")
 destination_var = &"rally_position"
 profile_context = &"retreat"
-run = true
 sprint = true
 release_weapon = true
 
@@ -227,7 +226,6 @@ expected = false
 
 [sub_resource type="BTAction" id="BTAction_6elea"]
 script = ExtResource("4_68a7f")
-run = true
 
 [sub_resource type="BTDynamicSequence" id="BTDynamicSequence_ovlpm"]
 custom_name = "Move to objective"

@@ -7,7 +7,7 @@ extends Resource
 @export_range(1.0, 360.0, 1.0, "suffix:°/s") var lean_speed_degrees: float = 90.0
 ## 按住 Alt 时 Q/E 调整角度的速度倍率。
 @export_range(0.05, 1.0, 0.01) var locked_speed_multiplier: float = 0.30
-## 松键或被跑步打断时的最大回正速度。
+## 松键或被冲刺打断时的最大回正速度。
 @export_range(1.0, 360.0, 1.0, "suffix:°/s") var return_speed_degrees: float = 110.0
 ## 接近目标角度时的缓动响应，值越大收敛越快。
 @export_range(1.0, 80.0, 0.5) var angular_response: float = 20.0

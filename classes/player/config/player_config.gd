@@ -83,8 +83,6 @@ extends Resource
 
 var walk_speed: float:
 	get: return movement_config.walk_speed if movement_config else 1.5
-var run_speed: float:
-	get: return movement_config.run_speed if movement_config else 3.5
 var sprint_speed: float:
 	get: return movement_config.sprint_speed if movement_config else 6.0
 var crouch_speed: float:
@@ -131,14 +129,10 @@ var burst_duration: float:
 	get: return movement_config.burst_duration if movement_config else 0.12
 var gait_frequency_walk: float:
 	get: return movement_config.gait_frequency_walk if movement_config else 1.8
-var gait_frequency_run: float:
-	get: return movement_config.gait_frequency_run if movement_config else 2.5
 var gait_frequency_sprint: float:
 	get: return movement_config.gait_frequency_sprint if movement_config else 3.2
 var gait_amplitude_walk: float:
 	get: return movement_config.gait_amplitude_walk if movement_config else 0.06
-var gait_amplitude_run: float:
-	get: return movement_config.gait_amplitude_run if movement_config else 0.12
 var gait_amplitude_sprint: float:
 	get: return movement_config.gait_amplitude_sprint if movement_config else 0.18
 var stance_transition_speed: float:

@@ -38,16 +38,15 @@
 | `IDLE` | `"idle"` | 地面静止（水平速度² ≤ 0.04） |
 | `WALK` | `"Walk"` | 本地站姿移动，按速度混合三种步态。AI 步行时播放步行 |
 | `CROUCH_WALK` | `"CrouchWalk"` | 蹲姿地面移动 |
-| `RUN` | `"Run"` | AI 主动小跑 |
-| `SPRINT` | `"Sprint"` | AI 疾跑，或本地模型无法建立速度混合时的疾跑回退 |
+| `SPRINT` | `"Sprint"` | AI 冲刺，或本地模型无法建立速度混合时的冲刺回退 |
 | `JUMP` | `"jump"` | 收到 `jumped` 信号 |
 | `FALL` | `"fall"` | 离开地面且未处于跳跃状态（被动坠落） |
 | `LAND` | `"land"` | 收到 `landed` 信号，持续 0.3 秒后自动恢复 |
 | `DEATH` | `"death"` | 收到 `died` 信号，不做任何自动切换 |
 
-## 本地步行与疾跑过渡
+## 本地步行与冲刺过渡
 
-初始化时，如果模型提供 Walk、Run、Sprint 的八方向混合空间，控制器会在该角色的 `Walk` 节点内建立三段速度混合。以 `walk_speed`、`run_speed`、`sprint_speed` 分别对应步行、小跑和疾跑，使用平滑后的实际水平速度插值。按住或松开 Shift 只改变速度目标，小跑动画随加速或减速自然经过。
+本地角色的移动速度目标是步行或冲刺。如果模型提供 `Walk`、`Run`、`Sprint` 的八方向混合空间，控制器在 `Walk` 节点中按平滑后的实际水平速度插值。`Walk` 对应 `walk_speed`，`Sprint` 对应 `sprint_speed`，中间的 `Run` 动画在两者速度的中点采样。
 
 ## 依赖关系
 

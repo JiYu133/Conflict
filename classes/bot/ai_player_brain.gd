@@ -325,9 +325,9 @@ func _belongs_to_actor(candidate: Object, actor: BasePlayer) -> bool:
 
 # --- Movement and view --------------------------------------------------------
 
-## Walks toward destination through the player's own locomotion. run/sprint are
-## requests, honoured only when the profile allows them. Returns true on arrival.
-func move_to(destination: Vector3, profile: AIProfile, delta: float, run := false, sprint := false) -> bool:
+## Moves toward the destination through player locomotion. A sprint request is
+## honoured only when the profile allows it. Returns true on arrival.
+func move_to(destination: Vector3, profile: AIProfile, delta: float, sprint := false) -> bool:
 	if bot.global_position.distance_to(destination) <= profile.arrival_distance:
 		stop()
 		return true
@@ -335,7 +335,7 @@ func move_to(destination: Vector3, profile: AIProfile, delta: float, run := fals
 	if direction == Vector3.ZERO:
 		stop()
 		return true
-	bot.set_ai_input(direction, run and profile.run_to_objective, sprint and profile.sprint_when_retreating)
+	bot.set_ai_input(direction, sprint and profile.sprint_when_retreating)
 	# Navigation commands a level heading; terrain height must not pitch the weapon.
 	face(bot.global_position + Vector3(direction.x, 0.0, direction.z))
 	return false

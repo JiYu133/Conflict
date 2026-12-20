@@ -11,8 +11,6 @@ extends Resource
 @export_group("基础速度")
 ## 行走速度（m/s）
 @export var walk_speed: float = 1.5
-## AI 小跑速度，也是本地步行与疾跑之间的小跑动画参考速度（m/s）
-@export var run_speed: float = 3.5
 ## 冲刺速度（m/s）
 @export var sprint_speed: float = 6.0
 ## 蹲走速度（m/s）
@@ -84,7 +82,7 @@ extends Resource
 ## 原地转身动画切换和身体 yaw 过渡的混合时长（秒）。
 @export_range(0.0, 1.0, 0.01) var turn_transition_time: float = 0.12
 ## 移动时身体追随水平速度方向的最大转向速度（度/秒）。
-## 较高的转向速度使身体能跟上跑步中的急转方向。
+## 较高的转向速度使身体能跟上移动中的急转方向。
 @export_range(30.0, 1440.0, 10.0) var moving_body_turn_speed_degrees: float = 1080.0
 ## 速度与视角方向差超过此值时保持身体朝向视角，确保后退动画正常。
 @export_range(0.0, 180.0, 1.0) var moving_body_velocity_yaw_threshold_degrees: float = 120.0
@@ -97,14 +95,10 @@ extends Resource
 @export var burst_duration: float = 0.12
 ## 走路步频（Hz）
 @export var gait_frequency_walk: float = 1.8
-## 跑步步频（Hz）
-@export var gait_frequency_run: float = 2.5
 ## 冲刺步频（Hz）
 @export var gait_frequency_sprint: float = 3.2
 ## 走路速度波动振幅（m/s）
 @export var gait_amplitude_walk: float = 0.06
-## 跑步速度波动振幅（m/s）
-@export var gait_amplitude_run: float = 0.12
 ## 冲刺速度波动振幅（m/s）
 @export var gait_amplitude_sprint: float = 0.18
 

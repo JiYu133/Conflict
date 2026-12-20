@@ -9,14 +9,10 @@ var _logger: LoggerService = GlobalLogger
 # 功能：跟踪玩家体力值，依据运动状态消耗/恢复体力，
 #       管理耗尽状态，向移动/医疗系统暴露惩罚乘数。
 # 数据流：
-#   MovementController 信号 → on_started/stopped_sprinting/running/jumped
-#       → 更新 _movement_state
-#   _physics_process 每帧 → 消耗或恢复体力 → stamina_changed 信号
+#   MovementController 冲刺状态与实际地面移动 → 每帧计算消耗/恢复
+#   MovementController.jumped → 即时扣除跳跃消耗
 #   HealthSystem.can_sprint / get_aim_stability_multiplier 查询本系统
 # ============================================================
-
-# 运动状态枚举（内部用）
-enum MovementState { IDLE, WALKING, RUNNING, SPRINTING }
 
 # 信号 ────────────────────────────────────────────────────────
 ## 体力百分比变化（0.0–1.0）
@@ -35,7 +31,6 @@ var max_stamina: float = 100.0
 # 私有 ─────────────────────────────────────────────────────────
 var _player: BasePlayer = null
 var _config: StaminaConfig = null
-var _movement_state: MovementState = MovementState.IDLE
 var _is_exhausted: bool = false
 var _recovery_timer: float = 0.0
 var _carry_weight_kg: float = 0.0
@@ -74,50 +69,26 @@ func _physics_process(delta: float) -> void:
 	var prev_stamina := stamina
 
 	# 2. 消耗或恢复
-	var movement_cost_multiplier := get_movement_cost_multiplier()
-	match _movement_state:
-		MovementState.SPRINTING:
-			_recovery_timer = 0.0
-			stamina = maxf(0.0, stamina - _config.sprint_cost_per_sec * movement_cost_multiplier * delta)
-		MovementState.RUNNING:
-			_recovery_timer = 0.0
-			stamina = maxf(0.0, stamina - _config.run_cost_per_sec * movement_cost_multiplier * delta)
-		MovementState.WALKING:
-			_recovery_timer = 0.0
-			if stamina < max_stamina:
-				stamina = minf(max_stamina, stamina + _config.recovery_rate_walk * delta)
-			else:
-				# 满体力时行走也按消耗计（极小值，维持行走惩罚感）
-				stamina = maxf(0.0, stamina - _config.walk_cost_per_sec * movement_cost_multiplier * delta)
-		MovementState.IDLE:
-			_recovery_timer += delta
-			if _recovery_timer >= _config.recovery_delay:
-				stamina = minf(max_stamina, stamina + _config.recovery_rate_idle * delta)
-
-	# 2b. 半蹲持续消耗；趴下只在进入/起身过渡期间消耗，稳定趴下可恢复体力。
-	if _player.stance_controller:
-		var stance_controller := _player.stance_controller
-		var stance := stance_controller.get_stance_value()
-		var prone_transitioning := stance_controller.is_prone_transitioning()
-		if prone_transitioning and _movement_state != MovementState.SPRINTING and _movement_state != MovementState.RUNNING:
-			var prone_transition_cost := _config.walk_cost_per_sec * _config.prone_transition_cost_multiplier * movement_cost_multiplier * delta
-			stamina = maxf(0.0, stamina - prone_transition_cost)
-			_recovery_timer = 0.0
-		elif not stance_controller.is_prone() \
-				and (stance_controller.is_stance_transitioning() or (stance > 0.05 and stance < 0.99)) \
-				and _movement_state != MovementState.SPRINTING and _movement_state != MovementState.RUNNING:
-			var crouch_cost: float = stance * _config.walk_cost_per_sec * _config.crouch_cost_multiplier * movement_cost_multiplier * delta
-			stamina = maxf(0.0, stamina - crouch_cost)
-			_recovery_timer = 0.0
+	var movement := _player.movement_controller
+	var sprinting := movement != null and movement.is_sprinting()
+	var cost_per_sec := _config.sprint_cost_per_sec if sprinting else _get_stance_cost_per_sec()
+	if sprinting or cost_per_sec > 0.0:
+		_recovery_timer = 0.0
+		stamina = maxf(0.0, stamina - cost_per_sec * get_movement_cost_multiplier() * delta)
+	elif _player.is_on_floor() and _has_horizontal_displacement():
+		_recovery_timer = 0.0
+		stamina = minf(max_stamina, stamina + _config.recovery_rate_walk * delta)
+	else:
+		_recovery_timer += delta
+		if _recovery_timer >= _config.recovery_delay:
+			stamina = minf(max_stamina, stamina + _config.recovery_rate_idle * delta)
 
 	# 3. 耗尽状态机
 	if not _is_exhausted and stamina <= _config.exhaustion_threshold:
 		_is_exhausted = true
 		became_exhausted.emit()
 		_logger.debug("StaminaSystem", "Exhausted!")
-	elif _is_exhausted and stamina >= _config.recovery_threshold \
-			and _movement_state != MovementState.SPRINTING \
-			and _movement_state != MovementState.RUNNING:
+	elif _is_exhausted and stamina >= _config.recovery_threshold and not sprinting:
 		_is_exhausted = false
 		recovered_from_exhaustion.emit()
 		_logger.debug("StaminaSystem", "Recovered from exhaustion.")
@@ -136,6 +107,8 @@ func _physics_process(delta: float) -> void:
 
 # 公开查询 API ──────────────────────────────────────────────────
 
+func is_exhausted() -> bool:
+	return _is_exhausted
 
 func get_stamina_pct() -> float:
 	if max_stamina <= 0.0:
@@ -157,18 +130,6 @@ func allows_sprint() -> bool:
 	if _config.sprint_disable_below > 0.0 and get_stamina_pct() < _config.sprint_disable_below:
 		return false
 	return true
-
-## 体力是否允许奔跑（耗尽禁止 + 阈值禁止）
-func allows_run() -> bool:
-	if _is_exhausted and _config.exhausted_disable_run:
-		return false
-	if _config.run_disable_below > 0.0 and get_stamina_pct() < _config.run_disable_below:
-		return false
-	return true
-
-func stops_running_when_exhausted() -> bool:
-	return _config.exhausted_disable_run
-
 
 ## 体力是否允许跳跃（耗尽禁止）
 func allows_jump() -> bool:
@@ -196,24 +157,7 @@ func get_movement_cost_multiplier() -> float:
 	)
 
 
-# 运动状态切换（由 BasePlayer._connect_signals 挂接 MovementController 信号）──
-
-func on_started_sprinting() -> void:
-	_movement_state = MovementState.SPRINTING
-	_recovery_timer = 0.0
-
-func on_stopped_sprinting() -> void:
-	if _movement_state == MovementState.SPRINTING:
-		_movement_state = MovementState.IDLE
-
-func on_started_running() -> void:
-	if _movement_state != MovementState.SPRINTING:
-		_movement_state = MovementState.RUNNING
-	_recovery_timer = 0.0
-
-func on_stopped_running() -> void:
-	if _movement_state == MovementState.RUNNING:
-		_movement_state = MovementState.IDLE
+# 动作消耗 ────────────────────────────────────────────────────────
 
 func on_jumped() -> void:
 	stamina = maxf(0.0, stamina - _config.jump_cost * get_movement_cost_multiplier())
@@ -239,6 +183,24 @@ func consume_prone_roll() -> bool:
 
 # 私有 ──────────────────────────────────────────────────────────
 
+func _has_horizontal_displacement() -> bool:
+	var real_velocity := _player.get_real_velocity()
+	return Vector2(real_velocity.x, real_velocity.z).length_squared() > 0.01
+
+
+## 半蹲和姿态过渡消耗优先于步行/静止恢复。
+func _get_stance_cost_per_sec() -> float:
+	var controller := _player.stance_controller
+	if not controller:
+		return 0.0
+	if controller.is_prone_transitioning():
+		return _config.stance_cost_per_sec * _config.prone_transition_cost_multiplier
+	var stance := controller.get_stance_value()
+	if not controller.is_prone() and (controller.is_stance_transitioning() or (stance > 0.05 and stance < 0.99)):
+		return stance * _config.stance_cost_per_sec * _config.crouch_cost_multiplier
+	return 0.0
+
+
 ## 根据肺部呼吸效率计算体力上限缩放因子。
 ## breathing_effectiveness 由 HealthSystem.vitals 维护（1.0 = 完好，0.0 = 完全受损）。
 ## 线性映射到 [breathing_stamina_min_factor, 1.0]。
@@ -255,6 +217,5 @@ func _on_player_revived() -> void:
 	max_stamina = stamina
 	_is_exhausted = false
 	_recovery_timer = 0.0
-	_movement_state = MovementState.IDLE
 	stamina_changed.emit(get_stamina_pct())
 	_logger.info("StaminaSystem", "Reset on revive.")

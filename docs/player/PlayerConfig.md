@@ -11,11 +11,12 @@
 
 ### 移动参数
 
+移动参数在 `movement_config`（`MovementConfig`）中编辑。站姿下，本地玩家默认步行，按住 Shift 请求冲刺。
+
 | 字段 | 类型 | 默认值 | 说明 |
 |------|------|--------|------|
 | `walk_speed` | `float` | `1.5` | 行走速度（m/s），参考负重士兵战术行走 1.2–1.5 m/s |
-| `run_speed` | `float` | `3.5` | AI 主动小跑速度，也是本地小跑动画的混合参考速度（m/s） |
-| `sprint_speed` | `float` | `6.0` | 疾跑速度（m/s），本地通过按住 Shift 请求，默认玩家资源覆盖为 5.0 |
+| `sprint_speed` | `float` | `6.0` | 冲刺速度（m/s），本地通过按住 Shift 请求，默认玩家资源覆盖为 5.0 |
 | `ground_acceleration` | `float` | `6.0` | 地面加速度（m/s²），起步约需 0.6s 到达步行速度 |
 | `jump_force` | `float` | `3.2` | 跳跃初速度（m/s） |
 | `gravity` | `float` | `9.8` | 重力加速度（m/s²） |
@@ -37,9 +38,9 @@
 | `burst_strength` | `float` | `1.2` | 起步爆发峰值速度倍率 |
 | `burst_duration` | `float` | `0.12` | 起步爆发持续时间（秒） |
 | `gait_frequency_walk` | `float` | `1.8` | 走路步频（Hz），约 108 步/分 |
-| `gait_frequency_run` | `float` | `2.5` | 跑步步频（Hz），约 150 步/分 |
+| `gait_frequency_sprint` | `float` | `3.2` | 冲刺步频（Hz） |
 | `gait_amplitude_walk` | `float` | `0.06` | 走路速度波动振幅（m/s） |
-| `gait_amplitude_run` | `float` | `0.12` | 跑步速度波动振幅（m/s） |
+| `gait_amplitude_sprint` | `float` | `0.18` | 冲刺速度波动振幅（m/s） |
 | `turn_decel_factor` | `float` | `0.85` | 转向减速强度，0.0 = 不减速，1.0 = 完全余弦削减 |
 | `stop_brake_strength` | `float` | `5.0` | 停止制动强度（m/s²），避免瞬间急停 |
 | `lateral_speed_ratio` | `float` | `0.8` | 横向（纯侧移）速度上限比例 |
@@ -80,7 +81,7 @@
 | `spine_aim_config` | `SpineAimConfig` | `null` | 脊柱视角旋转参数 |
 | `health_config` | `HealthConfig` | `null` | 医疗系统参数 |
 | `blood_effect_config` | `BloodEffectConfig` | `null` | 死亡渗血表现参数 |
-| `stamina_config` | `StaminaConfig` | `null` | 体力系统参数 |
+| `stamina_config` | `StaminaConfig` | `null` | [体力系统](StaminaSystem.md)的消耗、恢复与耗尽参数 |
 
 ## 依赖关系
 
@@ -89,7 +90,6 @@
 
 ## 注意事项
 
-- `walk_speed` 和 `run_speed` 的值需与 `CameraConfig.walk_speed_reference` / `max_speed_reference` 保持一致，否则头部摆动的频率切换和振幅归一化会出现偏差。
 - `model_scene` 为空时 `BasePlayer._ready()` 不会调用 `load_model()`，所有依赖模型加载完成后才初始化的子系统（布娃娃、动画控制器、武器挂载）将不可用。
 - `turn_decel_min_speed` 是速度单位（m/s），代码中比较 `h_vel_2d.length_squared() > turn_decel_min_speed²`，因此将此值设为 `0.1` 表示 0.1 m/s 阈值，而不是 `0.01`（0.01 的平方 = 0.0001，等效于 0.01 m/s，几乎任何移动都会触发转向减速）。
 - `floor_snap_velocity` 不应设为正值或 0；它的唯一作用是防止 `move_and_slide` 在楼梯/斜坡上因连续落地帧而累积向下速度。
