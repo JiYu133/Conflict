@@ -3,6 +3,8 @@
 [ext_resource type="Script" uid="uid://4wcwcfnjf6wo" path="res://classes/player/medical/anatomy_config.gd" id="1_e3mpa"]
 [ext_resource type="Script" uid="uid://bjqcij0sfumvg" path="res://classes/player/medical/anatomy_structure.gd" id="2_gtmni"]
 
+[ext_resource type="PackedScene" path="res://assets/config/medic/heart_hitbox.tscn" id="3_heart"]
+
 [sub_resource type="Resource" id="s_brain"]
 script = ExtResource("2_gtmni")
 structure_id = &"brain"
@@ -37,8 +39,8 @@ structure_id = &"heart"
 display_name = "心脏"
 type = 1
 anchor_bone = "mixamorig_Spine2"
-start_point = Vector3(0.02, -0.04, 0.04)
-end_point = Vector3(0.02, 0.05, 0.04)
+start_point = Vector3(0, 0, 0)
+end_point = Vector3(0, 0, 0)
 radius = 0.055
 min_damage_energy = 80.0
 blind_hit_probability = 0.08
@@ -363,5 +365,6 @@ blind_hit_probability = 0.12
 
 [resource]
 script = ExtResource("1_e3mpa")
+heart_template = ExtResource("3_heart")
 structures = Array[ExtResource("2_gtmni")]([SubResource("s_brain"), SubResource("s_skull"), SubResource("s_heart"), SubResource("s_lung_l"), SubResource("s_lung_r"), SubResource("s_aorta_thoracic"), SubResource("s_spine_thoracic"), SubResource("s_liver"), SubResource("s_intestines"), SubResource("s_aorta_abdominal"), SubResource("s_spine_lumbar"), SubResource("s_femoral_artery_l"), SubResource("s_femoral_artery_r"), SubResource("s_femur_l"), SubResource("s_femur_r"), SubResource("s_tibial_artery_l"), SubResource("s_tibial_artery_r"), SubResource("s_tibia_l"), SubResource("s_tibia_r"), SubResource("s_brachial_artery_l"), SubResource("s_brachial_artery_r"), SubResource("s_humerus_l"), SubResource("s_humerus_r"), SubResource("s_radial_artery_l"), SubResource("s_radial_artery_r"), SubResource("s_forearm_bones_l"), SubResource("s_forearm_bones_r")])
 metadata/_custom_type_script = "uid://4wcwcfnjf6wo"
