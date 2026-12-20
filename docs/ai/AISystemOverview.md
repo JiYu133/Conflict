@@ -58,21 +58,24 @@ BasePlayer             与玩家完全相同的移动/武器/医疗实体
 |---|---|---|---|
 | 1 | Incapacitated | `is_incapacitated` | 原地不动 |
 | 2 | Retreat | `retreat_order` | 到撤离点则驻守，否则冲刺去集结点 |
-| 3 | Clear malfunction | `weapon_malfunction` | 排障 |
-| 4 | Reload | `needs_reload` | 换弹 |
-| 5 | Ordered move | `command_ignores_enemies` | 执行"后撤/去任务点"命令（无视敌人） |
-| 6 | React to new target | 看见目标但反应时间未到 | 停下并转向目标 |
-| 7 | Suppress | 看见目标 且 被分配压制 | 瞄准 + 开火（suppress 档） |
-| 8 | Engage | 看见目标 且 在射程内 | 瞄准 + 开火（combat 档） |
-| 9 | Follow squad command | `has_command` | 执行其余小队命令 |
-| 10 | Chase | 看见目标（射程外） | 追向目标 |
-| 11 | Search | `has_enemy_memory` | 去最后已知位置，超时后遗忘 |
-| 12 | Move to objective | 未到任务点 | 跑向任务点 |
-| 13 | Patrol | — | 在任务点周围 8m 内随机走动、停留 |
+| 3 | Fall back after hit | `fall_back_after_hit` | 向个人撤退点移动，条件允许时冲刺 |
+| 4 | Clear malfunction | `weapon_malfunction` | 排障 |
+| 5 | Reload | `needs_reload` | 换弹 |
+| 6 | Ordered move | `command_ignores_enemies` | 执行当前优先的小队移动命令 |
+| 7 | React to new target | 看见目标但反应时间未到 | 停下并转向目标 |
+| 8 | Suppress | 看见目标 且 被分配压制 | 瞄准 + 开火（suppress 档） |
+| 9 | Engage | 看见目标 且 在射程内 | 瞄准 + 开火（combat 档） |
+| 10 | Follow squad command | `has_command` | 执行其余小队命令 |
+| 11 | Chase | 看见目标（射程外） | 追向目标 |
+| 12 | Search | `has_enemy_memory` | 去最后已知位置，超时后遗忘 |
+| 13 | Move to objective | 未到任务点 | 步行前往任务点 |
+| 14 | Patrol | — | 沿任务区内的两点路线步行，每次到点站定后再继续 |
 
 "瞄准 + 开火"是一个 `BTParallel`：**Aim At Target** 每帧通过瞄准接口转向目标，并把"是否已对准"写到黑板变量 `aim_ready`；**Fire At Target** 只在 `aim_ready` 为真时按 Profile 的点射节奏扣扳机。
 
 `Incapacitated` 不由决策逻辑主动进入——它是 `HealthSystem` 医疗状态（死亡/昏迷）的投影。这保证"AI 濒死"和"玩家濒死"是同一套判定。
+
+Bot 受攻击后在下一次行为树更新中做出决定。还能交战、弹药可用且攻击者在武器范围内并无遮挡时，Bot 将攻击者作为目标，使用正常的转身和瞄准流程。伤势危急、没有弹药或无法确认攻击者时，进入个人撤退分支，通过常规移动系统向符合方向的集合点或撤离点移动；没有合适的点时，使用短距离的临时后撤点。撤退途中不会因每次命中反复换方向。这不改变小队的撤退命令，也不负责受伤动画。
 
 ### 黑板变量
 
@@ -85,6 +88,7 @@ BasePlayer             与玩家完全相同的移动/武器/医疗实体
 | 位置（Vector3） | `objective_position`、`extraction_position`、`rally_position` |
 | 战术（bool） | `at_objective`、`at_extraction`、`retreat_order`、`is_suppressing`、`has_command`、`command_ignores_enemies` |
 | 自身（bool） | `weapon_malfunction`、`needs_reload`、`is_incapacitated` |
+| 个人撤退 | `fall_back_after_hit`、`hit_fallback_position` |
 | 瞄准输出 | `aim_ready`（由 Aim At Target 写入） |
 
 ### 自定义任务

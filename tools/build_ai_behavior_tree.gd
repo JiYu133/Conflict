@@ -34,6 +34,8 @@ func _build_root() -> BTTask:
 						_task("hold_position", {face_var = &"last_known_enemy_position", profile_context = &"retreat"})),
 					_task("move_to", {destination_var = &"rally_position", profile_context = &"retreat", sprint = true, release_weapon = true}),
 				])),
+			_branch("Fall back after hit", [_flag("fall_back_after_hit")],
+				_task("move_to", {destination_var = &"hit_fallback_position", profile_context = &"retreat", sprint = true, release_weapon = true})),
 			_branch("Clear malfunction", [_flag("weapon_malfunction")], _task("clear_malfunction")),
 			_branch("Reload", [_flag("needs_reload")], _task("reload_weapon")),
 			_branch("Ordered move (ignores enemies)", [_flag("command_ignores_enemies")], _task("follow_squad_command")),

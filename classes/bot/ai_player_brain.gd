@@ -15,6 +15,9 @@ const DEFAULT_BEHAVIOR_TREE_PATH := "res://assets/config/ai/trees/ai_default_beh
 # the floor when standing), measured from the head / upper torso hitboxes.
 const EYE_HEIGHT := 0.6
 const CHEST_HEIGHT := 0.3
+const HIT_ENGAGEMENT_TIME := 3.0
+const HIT_FALLBACK_TIME := 6.0
+const HIT_FALLBACK_DISTANCE := 7.0
 
 ## BLACKBOARD VARIABLES written by write_blackboard():
 ##   target: BasePlayer               current enemy (null when none)
@@ -25,6 +28,7 @@ const CHEST_HEIGHT := 0.3
 ##   at_objective / at_extraction / retreat_order / is_suppressing: bool
 ##   has_command / command_ignores_enemies: bool
 ##   weapon_malfunction / needs_reload / is_incapacitated: bool
+##   fall_back_after_hit: bool / hit_fallback_position: Vector3
 
 var bot: BasePlayer
 var ai_config: AIConfig
@@ -46,12 +50,20 @@ var _target_visible := false
 var _sight_timer := 0.0
 var _encounter_controller: WeakRef
 var _own_collider_rids: Array[RID] = []
+var _pending_hit: DamageInfo
+var _hit_engagement_time := 0.0
+var _hit_fallback_time := 0.0
+var _hit_fallback_position := Vector3.ZERO
+var _accept_hit_events := false
 
 
 func initialize(new_bot: BasePlayer, new_squad: AISquadCommander, nav: AINavigationService, config: AIConfig = null) -> void:
 	bot = new_bot
 	squad = new_squad
 	navigation = nav
+	if bot.health_system:
+		bot.health_system.damage_taken.connect(_on_damage_taken)
+	bot.revived.connect(_clear_hit_response)
 	_load_config(config)
 	_create_behavior_tree()
 
@@ -71,6 +83,7 @@ func apply_profile(profile: AIProfile) -> void:
 func apply_config(config: AIConfig) -> void:
 	if not config or not bot or not is_instance_valid(bot):
 		return
+	_clear_hit_response()
 	stop()
 	release_weapon()
 	if bt_player and is_instance_valid(bt_player):
@@ -82,6 +95,8 @@ func apply_config(config: AIConfig) -> void:
 
 
 func shutdown() -> void:
+	_accept_hit_events = false
+	_clear_hit_response()
 	stop()
 	release_weapon()
 	if bt_player and is_instance_valid(bt_player):
@@ -90,6 +105,9 @@ func shutdown() -> void:
 
 func set_ai_active(active: bool) -> void:
 	if bt_player and is_instance_valid(bt_player):
+		_accept_hit_events = active
+		if not active:
+			_clear_hit_response()
 		bt_player.set_active(active)
 
 
@@ -140,6 +158,7 @@ func _create_behavior_tree() -> void:
 	else:
 		bt_player.behavior_tree = load(DEFAULT_BEHAVIOR_TREE_PATH) as BehaviorTree
 	bot.add_child(bt_player)
+	_accept_hit_events = true
 
 
 # --- Perception ---------------------------------------------------------------
@@ -149,6 +168,7 @@ func _create_behavior_tree() -> void:
 func update_perception(delta: float) -> void:
 	if not bot or not is_instance_valid(bot) or not bot.is_alive:
 		_target_visible = false
+		_clear_hit_response()
 		return
 	var now := _now()
 	if target and not is_threat(target):
@@ -164,6 +184,7 @@ func update_perception(delta: float) -> void:
 			target = reported
 			target_acquired_time = now
 	_target_visible = target != null and can_see(target)
+	_update_hit_response(delta, now)
 
 
 func write_blackboard(blackboard: Blackboard) -> void:
@@ -175,6 +196,7 @@ func write_blackboard(blackboard: Blackboard) -> void:
 	var target_position := target.global_position if has_target else (info.enemy_position if info else Vector3.ZERO)
 	var rally := info.rally_position if info and info.rally_position != Vector3.ZERO else extraction
 	var command := info.squad_command if info else AIBlackboard.SquadCommand.NONE
+	var answering_hit := _hit_engagement_time > 0.0 and _target_visible
 
 	blackboard.set_var(&"target", target if has_target else null)
 	blackboard.set_var(&"has_target", has_target)
@@ -192,10 +214,13 @@ func write_blackboard(blackboard: Blackboard) -> void:
 	blackboard.set_var(&"retreat_order", info != null and info.retreat_order)
 	blackboard.set_var(&"is_suppressing", squad != null and squad.is_covering(bot))
 	blackboard.set_var(&"has_command", command != AIBlackboard.SquadCommand.NONE)
-	blackboard.set_var(&"command_ignores_enemies", command in [AIBlackboard.SquadCommand.FALL_BACK, AIBlackboard.SquadCommand.MOVE_TO_OBJECTIVE])
+	blackboard.set_var(&"command_ignores_enemies", command == AIBlackboard.SquadCommand.FALL_BACK \
+			or (command == AIBlackboard.SquadCommand.MOVE_TO_OBJECTIVE and not answering_hit))
 	blackboard.set_var(&"weapon_malfunction", weapon_has_malfunction())
 	blackboard.set_var(&"needs_reload", weapon_needs_reload())
 	blackboard.set_var(&"is_incapacitated", is_incapacitated())
+	blackboard.set_var(&"fall_back_after_hit", _hit_fallback_time > 0.0)
+	blackboard.set_var(&"hit_fallback_position", _hit_fallback_position)
 
 
 ## Drops the current target and the squad's report, ending a search.
@@ -443,3 +468,95 @@ func _objective_arrival_distance(profile: AIProfile) -> float:
 
 func _now() -> float:
 	return Time.get_ticks_msec() / 1000.0
+
+
+func _on_damage_taken(info: DamageInfo) -> void:
+	if not _accept_hit_events:
+		return
+	if not info or not is_finite(info.amount) or info.amount <= 0.0:
+		return
+	var attacker := _get_damage_actor(info.source)
+	if attacker:
+		if attacker == bot or attacker.faction == bot.faction:
+			return
+	elif info.type not in [MedicalEnums.DamageType.BULLET, MedicalEnums.DamageType.FRAGMENT,
+			MedicalEnums.DamageType.EXPLOSION]:
+		return
+	# HealthSystem evaluates critical/unconscious state after emitting the hit.
+	# Make the decision on the next behavior tick, not inside the signal.
+	_pending_hit = info
+
+
+func _update_hit_response(delta: float, now: float) -> void:
+	if is_incapacitated():
+		_clear_hit_response()
+		return
+	_hit_engagement_time = maxf(0.0, _hit_engagement_time - delta)
+	if _hit_fallback_time > 0.0:
+		_hit_fallback_time = maxf(0.0, _hit_fallback_time - delta)
+		if _hit_range_to(_hit_fallback_position) <= retreat_profile.arrival_distance:
+			_hit_fallback_time = 0.0
+		# Keep one destination while moving rather than restarting on each hit.
+		_pending_hit = null
+		return
+	var hit := _pending_hit
+	_pending_hit = null
+	if not hit:
+		return
+	var attacker := _get_damage_actor(hit.source)
+	if is_threat(attacker) and _can_answer_hit(attacker):
+		if attacker != target:
+			target_acquired_time = now
+		target = attacker
+		_target_visible = true
+		_sight_timer = combat_profile.sight_check_interval
+		_hit_engagement_time = HIT_ENGAGEMENT_TIME
+		return
+	_hit_engagement_time = 0.0
+	_hit_fallback_position = _pick_hit_fallback_position(hit.direction)
+	_hit_fallback_time = HIT_FALLBACK_TIME
+
+
+func _can_answer_hit(attacker: BasePlayer) -> bool:
+	if bot.health_system.get_state() == MedicalEnums.HealthState.CRITICAL:
+		return false
+	if _hit_range_to(attacker.global_position) > combat_profile.weapon_distance:
+		return false
+	if not bot.weapon_manager:
+		return false
+	var weapon := bot.weapon_manager.current_weapon
+	var has_ammo := weapon and (weapon.has_chambered_round() or weapon.get_current_magazine_count() > 0 \
+			or weapon.get_reserve_ammo_count() > 0)
+	return has_ammo and can_see(attacker)
+
+
+func _pick_hit_fallback_position(incoming: Vector3) -> Vector3:
+	var away := incoming.slide(Vector3.UP) if incoming.is_finite() else Vector3.ZERO
+	if squad:
+		var rally := squad.blackboard.rally_position
+		var destination := rally if rally != Vector3.ZERO else squad.extraction_position
+		var offset := (destination - bot.global_position).slide(Vector3.UP)
+		if offset.length() > retreat_profile.arrival_distance and (away.is_zero_approx() or offset.dot(away) > 0.0):
+			return destination
+	if away.is_zero_approx():
+		away = bot.global_basis.z.slide(Vector3.UP)
+	return bot.global_position + away.normalized() * HIT_FALLBACK_DISTANCE
+
+
+func _hit_range_to(position: Vector3) -> float:
+	return (position - bot.global_position).slide(Vector3.UP).length()
+
+
+func _get_damage_actor(source: Node) -> BasePlayer:
+	var node := source
+	while is_instance_valid(node):
+		if node is BasePlayer:
+			return node as BasePlayer
+		node = node.get_parent()
+	return null
+
+
+func _clear_hit_response() -> void:
+	_pending_hit = null
+	_hit_engagement_time = 0.0
+	_hit_fallback_time = 0.0

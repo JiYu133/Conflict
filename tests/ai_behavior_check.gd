@@ -26,6 +26,9 @@ func _ready() -> void:
 
 func _run() -> void:
 	var map := (load("res://assets/map/TestMap.tscn") as PackedScene).instantiate()
+	var grass_scatter := map.get_node_or_null("ScatterGrassTrial")
+	if grass_scatter:
+		grass_scatter.free()
 	get_tree().root.add_child(map)
 	# Own flat floor: the map's terrain is authored content that may change or
 	# be missing, and this check is about the AI, not the level.
@@ -68,6 +71,10 @@ func _run() -> void:
 	if not _check(contract_shots > 0, "default aim fires once lined up"):
 		return
 	shooter_brain.shutdown()
+	_manager.remove_all_ai_players()
+	await get_tree().physics_frame
+	if not await _check_attack_decision(blocked_config):
+		return
 	_manager.remove_all_ai_players()
 	await get_tree().physics_frame
 
@@ -119,6 +126,54 @@ func _spawn(bot_name: String, faction: BasePlayer.Faction, position: Vector3, ya
 		return null
 	bot.rotation.y = yaw
 	return bot
+
+
+func _check_attack_decision(config: AIConfig) -> bool:
+	var bot := await _spawn("Responder", BasePlayer.Faction.UA, Vector3(60, 1, -40), 0.0)
+	var attacker := await _spawn("HitSource", BasePlayer.Faction.RU, Vector3(60, 1, -30), PI)
+	if not bot or not attacker:
+		return false
+	var brain := _make_brain(bot, bot.global_position, config)
+	await _simulate([brain], 3)
+	if not _check(brain.target == null, "the attacker starts behind the bot's view"):
+		return false
+	var hit := DamageInfo.new()
+	hit.amount = 80.0
+	hit.direction = Vector3.FORWARD
+	hit.source = attacker.weapon_manager.current_weapon
+	bot.health_system.apply_damage(hit)
+	var seen := await _simulate([brain], 150)
+	if not _check(brain.target == attacker and _started(seen[0], "Aim At"),
+			"a valid damage source behind the bot initiates the normal engagement branch"):
+		return false
+
+	# A hit without an identifiable attacker should move the bot, not give it
+	# a target from information it never received.
+	var start := bot.global_position
+	hit.source = null
+	bot.health_system.apply_damage(hit)
+	seen = await _simulate([brain], 130)
+	if not _check(_started(seen[0], "Move To $hit_fallback_position"),
+			"unknown damage source selects individual fallback"):
+		return false
+	if not _check((bot.global_position - start).dot(hit.direction) > 1.0
+			and not brain.squad.blackboard.retreat_order, "fallback moves the bot without ordering the squad to retreat"):
+		return false
+	brain.set_ai_active(false)
+	brain.set_ai_active(true)
+	bot.health_system.debug_set_blood_pct(0.5)
+	if not _check(bot.health_system.get_state() == MedicalEnums.HealthState.CRITICAL,
+			"critical-injury fixture remains conscious"):
+		return false
+	hit.source = attacker.weapon_manager.current_weapon
+	hit.direction = (bot.global_position - attacker.global_position).normalized()
+	bot.health_system.apply_damage(hit)
+	seen = await _simulate([brain], 4)
+	if not _check(_started(seen[0], "Move To $hit_fallback_position") and brain.can_see(attacker),
+			"a critical bot falls back even when the attacker is visible"):
+		return false
+	brain.shutdown()
+	return true
 
 
 func _make_brain(bot: AIPlayer, objective: Vector3, config: AIConfig) -> AIPlayerBrain:

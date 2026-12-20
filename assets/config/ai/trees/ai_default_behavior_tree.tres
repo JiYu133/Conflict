@@ -60,6 +60,21 @@ children = [SubResource("BTDynamicSequence_ww2a3"), SubResource("BTAction_tfwdu"
 custom_name = "Retreat"
 children = [SubResource("BTCondition_ugl22"), SubResource("BTDynamicSelector_tasmv")]
 
+[sub_resource type="BTCondition" id="BTCondition_hit_fallback"]
+script = ExtResource("2_dm6fp")
+flag = &"fall_back_after_hit"
+
+[sub_resource type="BTAction" id="BTAction_hit_fallback"]
+script = ExtResource("4_68a7f")
+destination_var = &"hit_fallback_position"
+profile_context = &"retreat"
+sprint = true
+release_weapon = true
+
+[sub_resource type="BTDynamicSequence" id="BTDynamicSequence_hit_fallback"]
+custom_name = "Fall back after hit"
+children = [SubResource("BTCondition_hit_fallback"), SubResource("BTAction_hit_fallback")]
+
 [sub_resource type="BTCondition" id="BTCondition_pdmet"]
 script = ExtResource("2_dm6fp")
 flag = &"weapon_malfunction"
@@ -236,7 +251,7 @@ script = ExtResource("12_5qw5w")
 
 [sub_resource type="BTDynamicSelector" id="BTDynamicSelector_qli67"]
 custom_name = "Decide (top = highest priority)"
-children = [SubResource("BTDynamicSequence_gcw2v"), SubResource("BTDynamicSequence_irjn8"), SubResource("BTDynamicSequence_7sx35"), SubResource("BTDynamicSequence_l82e5"), SubResource("BTDynamicSequence_ot47t"), SubResource("BTDynamicSequence_1is8a"), SubResource("BTDynamicSequence_s5t8m"), SubResource("BTDynamicSequence_sij74"), SubResource("BTDynamicSequence_oxsb5"), SubResource("BTDynamicSequence_joutp"), SubResource("BTDynamicSequence_gh8fo"), SubResource("BTDynamicSequence_ovlpm"), SubResource("BTAction_eq7kp")]
+children = [SubResource("BTDynamicSequence_gcw2v"), SubResource("BTDynamicSequence_irjn8"), SubResource("BTDynamicSequence_hit_fallback"), SubResource("BTDynamicSequence_7sx35"), SubResource("BTDynamicSequence_l82e5"), SubResource("BTDynamicSequence_ot47t"), SubResource("BTDynamicSequence_1is8a"), SubResource("BTDynamicSequence_s5t8m"), SubResource("BTDynamicSequence_sij74"), SubResource("BTDynamicSequence_oxsb5"), SubResource("BTDynamicSequence_joutp"), SubResource("BTDynamicSequence_gh8fo"), SubResource("BTDynamicSequence_ovlpm"), SubResource("BTAction_eq7kp")]
 
 [sub_resource type="BTDynamicSequence" id="BTDynamicSequence_sf0bi"]
 custom_name = "AI Root"
