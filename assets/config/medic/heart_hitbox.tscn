@@ -1,0 +1,19 @@
+[gd_scene format=3]
+
+[sub_resource type="CapsuleShape3D" id="Chest"]
+radius = 0.18
+height = 0.4
+
+[sub_resource type="SphereShape3D" id="Heart"]
+radius = 0.055
+
+[node name="ChestLocal" type="Area3D"]
+collision_layer = 0
+collision_mask = 0
+
+[node name="ChestReference" type="CollisionShape3D" parent="."]
+shape = SubResource("Chest")
+
+[node name="Heart" type="CollisionShape3D" parent="."]
+shape = SubResource("Heart")
+debug_color = Color(1, 0.08, 0.15, 0.8)
