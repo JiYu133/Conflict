@@ -33,6 +33,7 @@ extends Resource
 @export var walk_exit_speed_sq: float = 0.0225
 ## 落地恢复时间（秒）
 @export var land_recovery_time: float = 0.3
+@export_range(0.05, 1.0, 0.01) var sprint_pose_blend_time: float = 0.30
 
 # 摄像机眼部高度 ────────────────────────────────────────────
 @export_group("摄像机眼部高度")

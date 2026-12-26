@@ -25,7 +25,9 @@ const SM_CROUCH_TURN_LEFT  := "CrouchTurnLeft"
 const SM_CROUCH_TURN_RIGHT := "CrouchTurnRight"
 const SM_PRONE_TURN_LEFT := "ProneTurnLeft"
 const SM_PRONE_TURN_RIGHT := "ProneTurnRight"
+const TURN_THRESHOLD_EPSILON := deg_to_rad(0.1)
 const LOCOMOTION_BLEND_RESPONSE := 18.0
+const UPPER_LOCOMOTION_BLEND_RESPONSE := 8.0
 ## Direct prone locomotion clips bypass AnimationTree, so they need an
 ## explicit blend time when switching between idle and crawl directions.
 const PRONE_LOCOMOTION_BLEND_TIME := 0.16
@@ -35,10 +37,8 @@ const PARAM_PLAYBACK           := "parameters/playback"
 const PARAM_WALK_BLEND         := "parameters/Walk/blend_position"
 const PARAM_CROUCH_WALK_BLEND  := "parameters/CrouchWalk/blend_position"
 const PARAM_SPRINT_BLEND       := "parameters/Sprint/blend_position"
-const PARAM_GROUND_GAIT        := "parameters/Walk/Gait/blend_amount"
-const PARAM_GROUND_WALK_BLEND  := "parameters/Walk/Walk/blend_position"
-const PARAM_GROUND_RUN_BLEND   := "parameters/Walk/Run/blend_position"
-const PARAM_GROUND_SPRINT_BLEND := "parameters/Walk/Sprint/blend_position"
+const GROUND_WALK_PREFIX      := "parameters/Walk"
+const PARAM_GROUND_GAIT        := GROUND_WALK_PREFIX + "/Gait/blend_amount"
 const PARAM_STANCE_BLEND       := "parameters/Idle/Pose/blend_position"
 ## The authored prone lateral clips are also used by the independent prone
 ## turn controller. Keep the resource mapping in one place without coupling
@@ -76,12 +76,15 @@ var _movement: PlayerMovementController
 var _player: CharacterBody3D
 var _config: PlayerConfig
 var _speed_blended_locomotion := false
+var _ground_pose_states: Array[String] = []
+var _sprint_pose_progress := 0.0
 
 var _state: State = State.IDLE
 var _land_timer: float = 0.0
 var _was_on_floor: bool = true
 # Smoothed local velocity last written to the tree. INF forces the first update.
 var _last_blend_vel: Vector2 = Vector2.INF
+var _upper_blend_vel: Vector2 = Vector2.INF
 var _external_turn_active: bool = false
 var _external_turn_speed: float = 1.0
 var _external_turn_position: float = 0.0
@@ -135,7 +138,9 @@ func initialize(player: CharacterBody3D, movement: PlayerMovementController, mod
 	_speed_blended_locomotion = _setup_ground_gait_blend()
 	_normalize_prone_hips_height()
 	_setup_turn_filters()
+	_setup_ground_pose_layers(model_manager.skeleton)
 	_setup_idle_time_controls()
+	_on_stance_changed(_current_stance_value())
 	_setup_turn_transitions()
 	_apply_config_to_transitions()
 	# _state 默认就是 IDLE，但状态机启动时仍停在 Start 节点；直接 start
@@ -143,6 +148,7 @@ func initialize(player: CharacterBody3D, movement: PlayerMovementController, mod
 	_playback.start(SM_IDLE, true)
 	_state = State.IDLE
 	_last_blend_vel = Vector2.INF
+	_upper_blend_vel = Vector2.INF
 
 
 # 初始化动画资源设置 ────────────────────────────────────
@@ -428,6 +434,10 @@ func _setup_ground_gait_blend() -> bool:
 
 	# Blend3 samples Walk at -1, Run at 0 and Sprint at +1.
 	var gait := AnimationNodeBlend3.new()
+	gait.sync = true
+	walk.sync = true
+	run.sync = true
+	sprint.sync = true
 	var locomotion := AnimationNodeBlendTree.new()
 	locomotion.add_node(SM_WALK, walk, Vector2(0, 0))
 	locomotion.add_node(SM_RUN, run, Vector2(0, 150))
@@ -439,6 +449,93 @@ func _setup_ground_gait_blend() -> bool:
 	locomotion.connect_node(&"output", 0, &"Gait")
 	state_machine.replace_node(SM_WALK, locomotion)
 	return true
+
+
+func _setup_ground_pose_layers(skeleton: Skeleton3D) -> void:
+	_ground_pose_states.clear()
+	_sprint_pose_progress = 0.0
+	if _player.is_ai_player or not is_instance_valid(skeleton) or not is_instance_valid(_animator):
+		return
+	var state_machine := _animation_tree.tree_root as AnimationNodeStateMachine
+	var spine_config := _config.spine_aim_config if _config.spine_aim_config else SpineAimConfig.new()
+	var spine_root := -1
+	for bone_name in spine_config.bone_names:
+		spine_root = skeleton.find_bone(bone_name)
+		if spine_root >= 0:
+			break
+	if spine_root < 0:
+		return
+	var upper_paths: Array[NodePath] = []
+	var seen: Dictionary = {}
+	for animation_name in _animator.get_animation_list():
+		var animation := _animator.get_animation(animation_name)
+		for track in animation.get_track_count():
+			var path := animation.track_get_path(track)
+			if path.get_subname_count() == 0 or seen.has(path):
+				continue
+			seen[path] = true
+			var bone := skeleton.find_bone(path.get_subname(0))
+			while bone >= 0 and bone != spine_root:
+				bone = skeleton.get_bone_parent(bone)
+			if bone >= 0:
+				upper_paths.append(path)
+	if upper_paths.is_empty():
+		return
+	for state_name in [SM_WALK, SM_CROUCH_WALK]:
+		if not state_machine.has_node(state_name):
+			continue
+		var stride := state_machine.get_node(state_name)
+		var tree := stride as AnimationNodeBlendTree if state_name == SM_WALK and _speed_blended_locomotion else null
+		var stride_name := "Gait"
+		var upper_stride: AnimationNode
+		if not tree:
+			var directional_stride := stride as AnimationNodeBlendSpace2D
+			if not directional_stride:
+				continue
+			directional_stride.sync = true
+			upper_stride = directional_stride.duplicate(true) as AnimationNode
+			tree = AnimationNodeBlendTree.new()
+			stride_name = "Stride"
+			tree.add_node(stride_name, directional_stride)
+			state_machine.replace_node(state_name, tree)
+		else:
+			upper_stride = tree.duplicate(true) as AnimationNode
+			tree.disconnect_node("output", 0)
+		_add_ground_pose_layer(tree, stride_name, upper_stride, upper_paths)
+		_ground_pose_states.append(state_name)
+	_update_ground_pose_layers(0.0)
+
+
+## Both branches use the authored locomotion poses. Only their direction
+## response differs, so the animated weapon mount keeps its original pose.
+func _add_ground_pose_layer(tree: AnimationNodeBlendTree, stride: String,
+		upper_stride: AnimationNode, paths: Array[NodePath]) -> void:
+	var blend := AnimationNodeBlend2.new()
+	blend.filter_enabled = true
+	blend.sync = true
+	for path in paths:
+		blend.set_filter_path(path, true)
+	tree.add_node("UpperStride", upper_stride)
+	tree.add_node("Upper", blend)
+	tree.connect_node("Upper", 0, stride)
+	tree.connect_node("Upper", 1, "UpperStride")
+	tree.connect_node("output", 0, "Upper")
+
+
+func _update_ground_pose_layers(delta: float) -> void:
+	if _ground_pose_states.is_empty():
+		return
+	var can_sprint_pose := _movement.is_sprinting() and _player.is_on_floor() and _movement.has_horizontal_motion()
+	_sprint_pose_progress = move_toward(_sprint_pose_progress, float(can_sprint_pose),
+		delta / maxf(_config.sprint_pose_blend_time, 0.01))
+	var sprint_weight := smoothstep(0.0, 1.0, _sprint_pose_progress)
+	for state_name in _ground_pose_states:
+		var upper_weight := 1.0 - sprint_weight if state_name == SM_WALK else 1.0
+		_animation_tree.set("parameters/%s/Upper/blend_amount" % state_name, upper_weight)
+
+
+func get_sprint_animation_weight() -> float:
+	return smoothstep(0.0, 1.0, _sprint_pose_progress) if SM_WALK in _ground_pose_states else -1.0
 
 
 func _setup_turn_transitions() -> void:
@@ -485,6 +582,7 @@ func _process(delta: float) -> void:
 	_update_prone_idle_rate()
 	if not is_instance_valid(_player) or not is_instance_valid(_animation_tree) or not _playback:
 		return
+	_update_ground_pose_layers(delta)
 	if _prone_animation_override != &"":
 		return
 
@@ -551,10 +649,15 @@ func _update_blend_positions(delta: float) -> void:
 		var weight := 1.0 - exp(-LOCOMOTION_BLEND_RESPONSE * delta)
 		vel_2d = _last_blend_vel.lerp(target_vel, weight)
 
-	# 速度与上一帧相同（如静止站立）时跳过写入，避免无谓的参数路径解析
-	if vel_2d == _last_blend_vel:
+	var upper_vel := target_vel
+	if not _ground_pose_states.is_empty() and _upper_blend_vel.is_finite():
+		var upper_weight := 1.0 - exp(-UPPER_LOCOMOTION_BLEND_RESPONSE * delta)
+		upper_vel = _upper_blend_vel.lerp(target_vel, upper_weight)
+	# Continue updating while the upper body is still catching up to a turn.
+	if vel_2d == _last_blend_vel and upper_vel == _upper_blend_vel:
 		return
 	_last_blend_vel = vel_2d
+	_upper_blend_vel = upper_vel
 
 	# 各混合空间按各自步态的最大速度归一化：
 	# 以 walk_speed 行走时 Walk 空间应采样到单位圆上（满幅行走姿态）。
@@ -565,18 +668,31 @@ func _update_blend_positions(delta: float) -> void:
 	var crouch_normalized := (vel_2d / maxf(_config.crouch_speed, 0.001)).limit_length(1.0)
 	var crouch_blend := Vector2(crouch_normalized.y, -crouch_normalized.x)
 
-	_animation_tree.set(PARAM_CROUCH_WALK_BLEND, crouch_blend)
+	var crouch_path := "parameters/CrouchWalk/Stride/blend_position" if SM_CROUCH_WALK in _ground_pose_states else PARAM_CROUCH_WALK_BLEND
+	_animation_tree.set(crouch_path, crouch_blend)
+	if SM_CROUCH_WALK in _ground_pose_states:
+		var upper_crouch := (upper_vel / maxf(_config.crouch_speed, 0.001)).limit_length(1.0)
+		_animation_tree.set("parameters/CrouchWalk/UpperStride/blend_position", Vector2(upper_crouch.y, -upper_crouch.x))
 	if _speed_blended_locomotion:
-		_animation_tree.set(PARAM_GROUND_WALK_BLEND, walk_blend)
-		# 中间动画取步行和冲刺速度的中点，与 Gait 混合节点的中心对应。
-		var blend_speed := lerpf(_config.walk_speed, _config.sprint_speed, 0.5)
-		var intermediate_blend := (vel_2d / maxf(blend_speed, 0.001)).limit_length(1.0)
-		_animation_tree.set(PARAM_GROUND_RUN_BLEND, intermediate_blend)
-		_animation_tree.set(PARAM_GROUND_SPRINT_BLEND, sprint_blend)
-		_animation_tree.set(PARAM_GROUND_GAIT, _get_ground_gait_blend(vel_2d.length()))
+		var gait := _get_ground_gait_blend(vel_2d.length())
+		_write_ground_gait(GROUND_WALK_PREFIX, vel_2d, gait)
+		if SM_WALK in _ground_pose_states:
+			_write_ground_gait(GROUND_WALK_PREFIX + "/UpperStride", upper_vel, gait)
 	else:
-		_animation_tree.set(PARAM_WALK_BLEND, walk_blend)
+		var walk_path := "parameters/Walk/Stride/blend_position" if SM_WALK in _ground_pose_states else PARAM_WALK_BLEND
+		_animation_tree.set(walk_path, walk_blend)
 		_animation_tree.set(PARAM_SPRINT_BLEND, sprint_blend)
+		if SM_WALK in _ground_pose_states:
+			_animation_tree.set("parameters/Walk/UpperStride/blend_position",
+				(upper_vel / maxf(_config.walk_speed, 0.001)).limit_length(1.0))
+
+
+func _write_ground_gait(prefix: String, velocity_2d: Vector2, gait: float) -> void:
+	var blend_speed := lerpf(_config.walk_speed, _config.sprint_speed, 0.5)
+	_animation_tree.set(prefix + "/Walk/blend_position", (velocity_2d / maxf(_config.walk_speed, 0.001)).limit_length(1.0))
+	_animation_tree.set(prefix + "/Run/blend_position", (velocity_2d / maxf(blend_speed, 0.001)).limit_length(1.0))
+	_animation_tree.set(prefix + "/Sprint/blend_position", (velocity_2d / maxf(_config.sprint_speed, 0.001)).limit_length(1.0))
+	_animation_tree.set(prefix + "/Gait/blend_amount", gait)
 
 
 func _get_ground_gait_blend(speed: float) -> float:
@@ -653,6 +769,11 @@ func _resolve_ground_state() -> State:
 	if not moving:
 		return State.IDLE
 	return State.CROUCH_WALK if is_crouching else State.WALK
+
+
+
+
+
 
 
 func _transition(new_state: State) -> void:

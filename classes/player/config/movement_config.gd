@@ -55,11 +55,11 @@ extends Resource
 @export_group("原地转身")
 ## 是否在移动受限时播放原地转身动画。
 @export var turn_in_place_enabled: bool = true
-## 视角与身体偏差达到此角度后触发原地转身。
+## 原地转身的触发角度，也是本地地面非俯卧状态的水平视角降敏阈值。
 @export_range(0.0, 180.0, 0.5) var turn_trigger_angle_degrees: float = 40.0
-## 移动中视角与身体偏差达到此角度时，强制播放下半身转身动画。
+## 原地转身或 AI 大角度转身时，允许连续播放转身片段的阈值。
 @export_range(45.0, 180.0, 0.5) var forced_turn_angle_degrees: float = 120.0
-## 原地转身和自由观察期间允许视角偏离身体的最大角度。
+## 自由观察、俯卧等仍有限幅的状态下，视角与身体的最大偏差。
 @export_range(0.0, 180.0, 0.5) var turn_view_limit_degrees: float = 90.0
 ## 视角受限时保留的最低输入灵敏度比例。
 @export_range(0.0, 1.0, 0.01) var turn_view_min_sensitivity_ratio: float = 0.25
@@ -81,10 +81,18 @@ extends Resource
 @export_range(0.0, 1.0, 0.01) var turn_constrained_acceleration_ratio: float = 0.25
 ## 原地转身动画切换和身体 yaw 过渡的混合时长（秒）。
 @export_range(0.0, 1.0, 0.01) var turn_transition_time: float = 0.12
-## 移动时身体追随水平速度方向的最大转向速度（度/秒）。
-## 较高的转向速度使身体能跟上移动中的急转方向。
-@export_range(30.0, 1440.0, 10.0) var moving_body_turn_speed_degrees: float = 1080.0
-## 速度与视角方向差超过此值时保持身体朝向视角，确保后退动画正常。
+## 步行时身体追随基础视角的最大转向速度（度/秒）。
+@export_range(30.0, 1440.0, 10.0) var moving_body_turn_speed_degrees: float = 240.0
+@export_range(30.0, 1440.0, 10.0) var sprint_body_turn_speed_degrees: float = 330.0
+@export_range(90.0, 3600.0, 10.0) var moving_body_turn_acceleration_degrees: float = 1100.0
+## 视线与身体偏差达到此角度时，完全淡出移动方向偏转并向基础视线回正。
+@export_range(5.0, 150.0, 0.5) var moving_forced_turn_angle_degrees: float = 35.0
+@export_range(5.0, 150.0, 0.5) var sprint_forced_turn_angle_degrees: float = 20.0
+@export_range(90.0, 720.0, 10.0) var moving_forced_turn_speed_degrees: float = 480.0
+## 身体朝移动侧偏转的幅度，冲刺时更贴近基础视角。
+@export_range(0.0, 45.0, 0.5) var walk_body_travel_bias_degrees: float = 18.0
+@export_range(0.0, 90.0, 0.5) var sprint_body_travel_bias_degrees: float = 8.0
+## 速度与视角的方向差达到此值时退出移动偏转，保留后退步态。
 @export_range(0.0, 180.0, 1.0) var moving_body_velocity_yaw_threshold_degrees: float = 120.0
 
 # 运动手感 ────────────────────────────────────────────────────

@@ -28,8 +28,13 @@
 | `lateral_dot_threshold` | `float` | `0.7` | 横移判定 dot product 阈值，高于此值视为纯侧移，乘以 `lateral_speed_ratio` 限速 |
 | `turn_decel_min_speed` | `float` | `0.01` | 启用转向减速的最低速度（m/s）；**注意**：代码中比较的是 `length_squared() > value²`，因此此字段的语义是速度（m/s），不是 length_squared |
 | `air_input_threshold` | `float` | `0.1` | 空中加速/减速切换的目标速度阈值（m/s）；低于此值使用 `air_deceleration`，高于则用 `air_acceleration` |
-| `moving_body_turn_speed_degrees` | `float` | `1080.0` | 移动时下半身/玩家根节点追随实际水平速度方向的最大转向速度（度/秒）；上半身瞄准由脊柱修正独立完成 |
-| `moving_body_velocity_yaw_threshold_degrees` | `float` | `120.0` | 速度与视角夹角不超过此值时身体才转向速度；超过阈值的后方移动保持身体朝向视角，以播放后退动画 |
+| `moving_body_turn_speed_degrees` | `float` | `240.0` | 正常步行时身体追随目标朝向的最大转向速度（度/秒） |
+| `sprint_body_turn_speed_degrees` | `float` | `330.0` | 正常冲刺时身体追随目标朝向的最大转向速度（度/秒） |
+| `turn_trigger_angle_degrees` | `float` | `40.0` | 原地转身与地面水平视角降敏阈值，默认玩家资源覆盖为 50° |
+| `moving_forced_turn_angle_degrees` | `float` | `35.0` | 步行时视角与身体偏差达到此值，移动方向偏转完全淡出，身体朝基础视角转动 |
+| `sprint_forced_turn_angle_degrees` | `float` | `20.0` | 冲刺时移动方向偏转完全淡出的视角偏差 |
+| `moving_forced_turn_speed_degrees` | `float` | `480.0` | 身体完全追随基础视角时的转速上限（度/秒），与当前步态的上限取较大值 |
+| `moving_body_velocity_yaw_threshold_degrees` | `float` | `120.0` | 实际移动方向与视角的夹角达到此值时，身体朝移动方向的偏转量降为零，以保留后退步态 |
 
 ### 运动手感
 

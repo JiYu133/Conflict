@@ -40,6 +40,7 @@ var _weapon: BaseWeapon
 var _support_marker: Node3D
 var _support_weight: float = 1.0
 var _arm_weight: float = 0.0
+var _weapon_pose_enabled := false
 var _grip_slide: float = 0.0
 
 var _legs_enabled: bool = false
@@ -113,6 +114,7 @@ func clear() -> void:
 	_pelvis = -1
 	_pelvis_drop = 0.0
 	_arm_weight = 0.0
+	_weapon_pose_enabled = false
 	_trigger_calibrated = false
 	_grip_slide = 0.0
 	for limb in [left_arm, right_arm, left_leg, right_leg]:
@@ -133,12 +135,17 @@ func set_weapon(weapon: BaseWeapon, support_weight: float = 1.0) -> void:
 
 
 ## 每帧由 BasePlayer 调用。active = 存活且未进入布娃娃。
-func update(delta: float, active: bool, prone: bool, sprinting: bool) -> void:
+func update(delta: float, active: bool, prone: bool, sprinting: bool, sprint_animation_weight: float = -1.0) -> void:
 	_pose_delta = delta
+	_weapon_pose_enabled = active
 	var config := _config if _config else IKRigConfig.new()
 	if active:
 		var goal := config.sprint_arm_weight if sprinting else 1.0
+		if sprint_animation_weight >= 0.0:
+			goal = 1.0 - sprint_animation_weight
 		_arm_weight = move_toward(_arm_weight, goal, delta / maxf(config.arm_blend_time, 0.001))
+		if sprint_animation_weight >= 0.0:
+			_arm_weight = minf(_arm_weight, goal)
 	else:
 		_arm_weight = 0.0
 	_legs_enabled = active and not prone
@@ -227,7 +234,7 @@ func _apply_pelvis_drop() -> void:
 # ── 手臂阶段（IKArms）─────────────────────────────────────────
 
 func _process_arms() -> void:
-	if _arm_weight <= 0.0 or not is_instance_valid(_weapon):
+	if not is_instance_valid(_weapon):
 		return
 	if is_instance_valid(_weapon_pose):
 		# Capture the wrist offset before solving either arm. The mount may attach
@@ -244,6 +251,9 @@ func _process_arms() -> void:
 				_wrist_from_grip = authored_grip.affine_inverse() * TwoBoneIK.bone_world_transform(_skeleton, right_arm.hand)
 				_trigger_calibrated = true
 		_weapon_pose.ensure_pose_current(_pose_delta)
+	if _arm_weight <= 0.0:
+		arms_processed.emit()
+		return
 	_aim_trigger_hand()
 	_aim_support_hand()
 	var chest := TwoBoneIK.bone_world_position(_skeleton, _chest) if _chest >= 0 else _player.global_position
@@ -326,7 +336,7 @@ func _sync_modifier_activity() -> void:
 	if is_instance_valid(_legs_modifier):
 		_legs_modifier.active = _legs_enabled or left_leg.blend > 0.0 or right_leg.blend > 0.0 or _pelvis_drop > 0.0
 	if is_instance_valid(_arms_modifier):
-		_arms_modifier.active = _arm_weight > 0.0 and is_instance_valid(_weapon)
+		_arms_modifier.active = _weapon_pose_enabled and is_instance_valid(_weapon)
 
 
 func _on_skeleton_child_entered(node: Node) -> void:

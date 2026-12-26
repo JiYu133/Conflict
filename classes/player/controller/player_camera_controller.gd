@@ -565,8 +565,6 @@ func _process(delta: float) -> void:
 	_update_ads(delta)
 	if _update_prone_roll_head_camera():
 		return
-	if _player.turn_controller:
-		_player.turn_controller.sync_moving_body_yaw(delta)
 
 	# 1. 读取头部在玩家局部空间的位置（弹簧不感知玩家旋转，只过滤动画位移）
 	var head_local := _get_head_local_position()

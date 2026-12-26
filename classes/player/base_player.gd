@@ -184,6 +184,7 @@ func _create_core_subsystems() -> void:
 	weapon_obstruction_detector = _create_subsystem(WeaponObstructionDetector.new(), "WeaponObstructionDetector") as WeaponObstructionDetector
 	weapon_drop_system = _create_subsystem(WEAPON_DROP_SYSTEM_SCRIPT.new(), "WeaponDropSystem") as WeaponDropSystem
 	animation_controller = _create_subsystem(PlayerAnimationController.new(), "AnimationController")
+	animation_controller.process_priority = -5
 	turn_controller = _create_subsystem(PlayerTurnController.new(), "TurnController")
 	health_system = _create_subsystem(HealthSystem.new(), "HealthSystem")
 	stamina_system = _create_subsystem(StaminaSystem.new(), "StaminaSystem")
@@ -508,12 +509,13 @@ func _process(delta: float) -> void:
 		)
 	# Prone clips own the spine and lower body, but the left hand must continue
 	# following the weapon grip or the full-body clip lets it release the rifle.
-	spine_aim_controller.process_aim(delta, procedural_animation_active and not prone)
+	var sprint_pose := animation_controller.get_sprint_animation_weight()
+	spine_aim_controller.process_aim(delta, procedural_animation_active and not prone, 1.0 - maxf(sprint_pose, 0.0))
 	# The independent weapon rig still samples the authored hand pose when arm IK
 	# is disabled, including the pre-physics death-animation phase.
 	if not procedural_animation_active and not is_ragdolled:
 		weapon_presentation_controller.ensure_pose_current(delta)
-	ik_rig.update(delta, procedural_animation_active, prone, movement_controller.is_sprinting())
+	ik_rig.update(delta, procedural_animation_active, prone, movement_controller.is_sprinting(), sprint_pose)
 
 
 func _input(event: InputEvent) -> void:

@@ -5,9 +5,10 @@
 [resource]
 script = ExtResource("1_movcfg")
 sprint_speed = 5.0
-turn_view_limit_degrees = 85.0
-turn_min_playback_speed = 3.0
-turn_max_playback_speed = 3.0
+turn_trigger_angle_degrees = 50.0
+turn_view_limit_degrees = 120.0
+turn_min_playback_speed = 1.5
+turn_max_playback_speed = 2.0
 crouch_capsule_height = 1.2
 prone_model_y_offset = -0.85
 model_y_offset = -1.0

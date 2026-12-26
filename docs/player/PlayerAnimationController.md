@@ -16,7 +16,7 @@
   - `player` — `CharacterBody3D` 实例，用于查询 `is_on_floor()` 和速度。
   - `movement` — `PlayerMovementController`，提供 `jumped`、`landed` 信号，以及姿态、方向和步态查询。
   - `model_manager` — `PlayerModelManager`，从中取得 `animator` 引用。
-- 使用 `is_connected()` 守卫防止热重载时信号重复连接。
+- 使用 `is_connected()` 守卫防止热重载（`reload_model`）时信号重复连接。
 - 初始化结束后自动过渡到 `IDLE` 状态。
 
 ## 信号（Signals）
@@ -47,6 +47,8 @@
 ## 本地步行与冲刺过渡
 
 本地角色的移动速度目标是步行或冲刺。如果模型提供 `Walk`、`Run`、`Sprint` 的八方向混合空间，控制器在 `Walk` 节点中按平滑后的实际水平速度插值。`Walk` 对应 `walk_speed`，`Sprint` 对应 `sprint_speed`，中间的 `Run` 动画在两者速度的中点采样。
+
+本地步行和蹲走时，腿部与上半身使用原有的方向步态，按骨骼轨道混合。上半身的方向权重收敛得更慢，换向稳定后两层采样同一方向。持枪挂点继续来自移动动画的右手。进入冲刺时，按 `PlayerConfig.sprint_pose_blend_time` 逐渐切回原有全身步态。同一个权重经 `BasePlayer` 传给脊柱瞄准和双臂 IK。退出冲刺时持枪姿态逐步恢复。
 
 ## 依赖关系
 
