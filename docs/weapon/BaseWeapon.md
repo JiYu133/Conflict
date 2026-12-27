@@ -1,11 +1,11 @@
 # BaseWeapon
 
-**文件路径：** `Classes/Weapon/Weapon/base_weapon.gd`
+**文件路径：** `classes/weapon/base_weapon.gd`
 **继承自：** `Node3D`
 
 ## 功能概述
 
-所有枪械的根节点。负责管理子组件的生命周期、枪机自动循环状态机、击发逻辑、换弹流程，以及内部信号的路由分发。外部系统（玩家控制器、UI、音效）只需订阅 BaseWeapon 暴露的信号，无需直接访问各子组件。
+枪械实体的组合根。负责装配组件、推进跨组件的自动循环、协调操作结果并对外转发信号。换弹计时和断点由 `WeaponReloadComponent` 管理，装配槽位和配件配置查找由 `AttachmentManager` 管理。
 
 ## 初始化
 
@@ -33,6 +33,10 @@ initialize(cfg: WeaponConfig) -> void
 | `magazine_changed` | `mag_index: int` | 弹匣切换时（供 UI / 音效 / 动画订阅） |
 | `ammo_depleted` | — | 扳机扣下但无弹可用时 |
 | `reload_started` | — | 换弹开始时 |
+| `reload_countdown_started` | `duration: float` | 开始计时，时长为本次剩余阶段的总和 |
+| `reload_stage_started` | `stage: int, duration: float` | 换弹阶段开始，阶段值见 `BaseWeapon.ReloadStage` |
+| `reload_stage_finished` | `stage: int` | 换弹阶段完成 |
+| `reload_interrupted` | `completed_stages: Array` | 换弹中断时发布已完成的阶段 |
 | `reload_finished` | — | 换弹完成时 |
 | `ejection` | `case_position: Vector3, case_velocity: Vector3` | 抛壳时，携带弹壳位置与初速度 |
 | `fire_mode_changed` | `mode: String` | 射击模式切换时 |
@@ -42,7 +46,7 @@ initialize(cfg: WeaponConfig) -> void
 | 属性 | 类型 | 说明 |
 |------|------|------|
 | `config` | `WeaponConfig` | 武器配置资源 |
-| `current_fire_mode` | `String` | 当前射击模式，默认 `"semi"` |
+| `current_fire_mode` | `String` | 当前射击模式，由配置初始化 |
 | `is_cycling` | `bool` | 枪机是否处于自动循环中 |
 | `cycle_phase` | `String` | 当前循环阶段：`idle` / `delay` / `moving_back` / `moving_forward` |
 | `cycle_timer` | `float` | delay 阶段的倒计时（秒） |
@@ -74,13 +78,19 @@ initialize(cfg: WeaponConfig) -> void
 - 空仓换弹（弹匣打空，枪机挂起）：换弹匣 + 释放枪机 + 复进推弹
 - 边缘情况（弹匣空但枪机未挂起）：换弹匣 + 手动上膛
 
-换弹期间 `is_reloading = true`，期间再次调用直接 return。
+换弹期间 `is_reloading` 为 `true`。完成计时后由 `BaseWeapon` 切换弹匣并处理上膛。
 
-### `cycle_fire_mode() -> void`
-按 `config.fire_modes` 列表顺序循环切换射击模式，触发 `fire_mode_changed` 信号。
+### `interrupt_reload() -> void`
+中断当前换弹并记录已完成的阶段。下一次分段换弹跳过这些阶段，已中断的计时器无法提交新一轮的进度。
+
+### `get_attachment_config(config_script: Script) -> AttachmentConfig`
+按槽位注册顺序返回第一个使用指定脚本的已装配件配置。
+
+### `cycle_fire_mode() -> bool`
+通过已装的快慢机按 `config.fire_modes` 列表顺序切换射击模式。切换成功时返回 `true` 并触发 `fire_mode_changed`。
 
 ### `get_current_spread(is_ads: bool) -> float`
-返回当前散布值（度）。基础值取自 `config`，再叠加所有配件的散布修正。
+旧散布查询接口。两种姿态均返回配置的 `hipfire_spread`。
 
 ## 依赖关系
 - **依赖：** `WeaponConfig`、`BoltComponent`、`AmmoComponent`、`FireControlComponent`、`GasComponent`、`RecoilComponent`、`EjectionComponent`、`AttachmentManager`
@@ -88,7 +98,6 @@ initialize(cfg: WeaponConfig) -> void
 
 ## 注意事项
 
-- `reload()` 使用 `await` 计时，await 恢复后会用 `is_instance_valid(self)` 检查武器是否仍有效，避免换弹中途被销毁导致崩溃。
-- 空仓换弹后手动启动复进前必须将 `is_cycling = true` 且 `bolt_position = 1.0`，否则状态机入口判断会直接 return，枪机永远无法复进。
+- 空仓换弹和手动释放使用同一个枪机复进入口。
 - `_on_bolt_hold_open_requested()` 回调当前为预留接口，全库无 emit；实际空仓挂机由 `_handle_cycle_complete()` 驱动。
-- 扩容弹匣在 `initialize()` 末尾调用 `apply_magazine_attachments()`，但此时尚无配件装入，bonus 恒为 0；装卸扩容弹匣后需重新调用该函数（当前版本未实现）。
+- 配件缓存更新后，武器将当前弹匣容量和加成同步至 `AmmoComponent`。

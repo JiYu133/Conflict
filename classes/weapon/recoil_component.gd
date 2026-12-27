@@ -86,10 +86,3 @@ func get_physics_snapshot() -> Dictionary:
 		return {}
 	return physics_model.get_snapshot()
 
-
-func get_recoil_offset() -> float:
-	return rad_to_deg(_pitch)
-
-
-func get_recoil_horizontal_offset() -> float:
-	return rad_to_deg(_yaw)

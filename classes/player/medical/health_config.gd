@@ -12,12 +12,12 @@ extends Resource
 ## 碰撞体形状参数配置（留空则使用默认值）
 @export var hitbox_config: HitboxConfig
 
-@export_group("解剖模型 / Anatomy（P2）")
+@export_group("解剖模型 / Anatomy")
 ## 内部结构（器官/骨骼/大血管）定义与伤道求解参数。
 ## 留空 = 使用 AnatomyConfig.create_default() 的内置人体模板。
 @export var anatomy_config: AnatomyConfig
 
-@export_group("软组织出血阈值 / Soft-Tissue Bleed（P2）")
+@export_group("软组织出血阈值 / Soft-Tissue Bleed")
 ## 软组织静脉出血的伤口严重度阈值。
 ## 注意：动脉出血不再由部位+严重度决定，只有伤道命中大血管才会产生。
 @export var venous_severity_threshold: float = 0.4
@@ -68,7 +68,7 @@ extends Resource
 ## 生理 tick 间隔（秒）。建议 0.1–0.25；越小越精确但越耗性能
 @export_range(0.05, 1.0) var tick_interval: float = 0.2
 
-@export_group("Physiology / P3")
+@export_group("Physiology")
 @export_range(0.0, 1.0) var open_chest_wound_penalty: float = 0.35
 @export_range(0.01, 2.0) var oxygenation_recovery_rate: float = 0.8
 @export_range(0.0, 1.0) var respiratory_arrest_threshold: float = 0.05
@@ -78,7 +78,7 @@ extends Resource
 @export_range(0.0, 1.0) var revive_min_perfusion: float = 0.55
 @export_range(0.0, 1.0) var revive_min_oxygenation: float = 0.5
 
-@export_group("Stress Response / P3")
+@export_group("Stress Response")
 @export var stress_enabled: bool = true
 @export_range(0.0, 3.0) var stress_severe_wound_threshold: float = 0.7
 @export_range(0.0, 100.0) var stress_bleed_rate_threshold: float = 5.0
@@ -90,7 +90,7 @@ extends Resource
 @export_range(0.0, 1.0) var adrenaline_pain_tolerance: float = 0.2
 @export_range(0.0, 1.0) var adrenaline_respiratory_load: float = 0.1
 
-@export_group("Functional Impairment / P4")
+@export_group("Functional Impairment")
 @export_range(0.0, 1.0) var pain_movement_penalty: float = 0.25
 @export_range(0.0, 1.0) var pain_aim_penalty: float = 0.35
 @export_range(0.0, 1.0) var fractured_leg_multiplier: float = 0.35

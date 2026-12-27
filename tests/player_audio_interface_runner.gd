@@ -1,12 +1,15 @@
-extends SceneTree
+extends Node
 
-## Regression check for the reserved, no-op player audio interface.
-## Run: godot --headless --path . --script res://tests/player_audio_interface_runner.gd
+## Regression check for player breathing integration and disabled cough playback.
+## Run: godot --headless --path . res://tests/player_audio_interface_runner.tscn
+##
+## 历史：原为 extends SceneTree（--script 模式）。为纳入 tools/check.ps1 的场景回归
+## 并与 tests/ 其余 runner 统一，已改为场景模式。
 
 const PLAYER_SCENE := "res://assets/map/test_map.tscn"
 
 
-func _init() -> void:
+func _ready() -> void:
 	_run.call_deferred()
 
 
@@ -19,7 +22,7 @@ func _run() -> void:
 	results["scene_loaded"] = true
 
 	var map := packed.instantiate()
-	root.add_child(map)
+	add_child(map)
 	var player := _find_player(map)
 	results["player_ready"] = player != null
 	if not player:
@@ -28,13 +31,17 @@ func _run() -> void:
 
 	var audio = player.get("audio_controller")
 	var audio_script: Variant = audio.get_script() if audio else null
+	var breath_player := audio.get_node_or_null("BreathPlayer") as AudioStreamPlayer3D if audio else null
 	results["interface_ready"] = audio_script != null \
 			and String(audio_script.resource_path).ends_with("player_audio_controller.gd")
-	results["processing_disabled"] = audio != null \
-			and audio.process_mode == Node.PROCESS_MODE_DISABLED
-	results["no_audio_players"] = audio != null \
-			and audio.find_children("*", "AudioStreamPlayer", true, false).is_empty() \
-			and audio.find_children("*", "AudioStreamPlayer3D", true, false).is_empty()
+	results["breath_stream_loaded"] = breath_player != null and breath_player.stream != null
+	results["cough_playback_disabled"] = audio != null and not audio.has_node("CoughPlayer")
+	results["stamina_audio_connected"] = player.stamina_system.breath_intensity_changed.is_connected(
+		Callable(audio, "_on_breath_intensity_changed")
+	)
+	results["player_lifecycle_audio_connected"] = player.died.is_connected(
+		Callable(audio, "_on_player_died")
+	) and player.revived.is_connected(Callable(audio, "_on_player_revived"))
 
 	map.queue_free()
 	_finish(results)
@@ -59,4 +66,4 @@ func _finish(results: Dictionary) -> void:
 			passed = false
 	results["status"] = "passed" if passed else "failed"
 	print(JSON.stringify({"status": results["status"], "results": results}))
-	quit(0 if passed else 1)
+	get_tree().quit(0 if passed else 1)

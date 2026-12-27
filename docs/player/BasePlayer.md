@@ -1,23 +1,30 @@
 # BasePlayer
 
-**文件路径：** `Classes/Player/base_player.gd`
+**文件路径：** `classes/player/base_player.gd`
 **继承自：** `CharacterBody3D`
 
 ## 功能概述
 
-玩家实体的根节点脚本。负责在 `_ready()` 时创建并初始化全部子系统，管理子系统间的信号连接，并对外暴露玩家生命周期（死亡/复活）与可控状态的公开 API。子系统均作为子节点挂载在 BasePlayer 下，通过成员变量引用访问。
+玩家实体的组合根。负责在 `_ready()` 时创建并初始化子系统，管理信号连接，并对外暴露玩家生命周期（死亡/复活）与可控状态的公开 API。核心组件挂在玩家下，具体 HUD 和菜单由 `PlayerUILayer` 持有，玩家保留兼容引用。
 
 ## 初始化
 
 `_ready()` 调用 `_initialize_subsystems()`，按以下顺序完成初始化：
 
-1. 创建并添加全部子系统节点（ModelManager、CameraController、RagdollSystem、MovementController、CollisionController、FootIKController、WeaponManager、AnimationController）
-2. 依次调用各子系统的 `initialize()` 方法，传入所需依赖
-3. 将 `movement_controller` 的落地/起跳信号连接到 `camera_controller`
-4. 连接 `model_manager.model_loaded` 与 `weapon_manager.weapon_changed` 信号
-5. 若 `player_config.model_scene` 存在，调用 `model_manager.load_model()` 加载模型
+1. `_create_core_subsystems()` 创建核心组件。
+2. `_initialize_controllers()` 初始化控制器并注入配置及状态提供者。
+3. `_initialize_combat_feedback()` 初始化碰撞、医疗表现、体力、音频及 `PlayerWeaponFeedback`。
+4. `_create_ui_subsystems()` 为本地玩家创建 `PlayerUILayer` 等组件，AI 跳过本地 UI。
+5. `_connect_signals()` 连接组件事件；随后按配置加载角色模型。
 
-模型加载完成后，`_on_model_loaded()` 回调负责初始化动画、脊柱观察、手部 IK 和布娃娃系统，并将武器展示支点挂在动画驱动的右手挂点下，再装备初始武器。
+`PlayerModelManager` 将模型实例挂到玩家下并发出 `model_loaded`。`_on_model_loaded()` 依次初始化布娃娃、应用模型朝向和姿态、绑定动画与骨骼、启用视角、接入武器挂点和装备初始武器。AI 可通过 `begin_deferred_model_load()` 分帧加载模型和装备。
+
+## 组件边界
+
+- `StanceController` 提供姿态值和俯卧混合值。`BasePlayer` 将这些值传给 `PlayerCollisionController` 与 `PlayerModelManager`，分别由它们计算备用胶囊和模型 Y 偏移。碰撞控制器自行管理俯卧结束后的包络采样延时，空间不足时通过 `transition_blocked` 通知姿态控制器回退。
+- 站姿与蹲姿切换请求通过 `stance_target_changed` 通知移动控制器。移动控制器收到蹲姿目标时立即退出疾跑，并在姿态过渡期间检查当前高度和目标高度。
+- `PlayerUILayer.is_capturing_input()` 提供本地界面的输入占用状态。本地玩家通过控制权检查后，把武器键位交给 `WeaponManager`。`WeaponManager` 发出 `aim_input_requested`，由 `BasePlayer` 协调冲刺抑制与 ADS。
+- `BasePlayer` 协调死亡、昏迷、复活及遭遇战出生涉及的控制权、动画、布娃娃、碰撞体与本地表现。
 
 ## 信号（Signals）
 
@@ -25,7 +32,6 @@
 |------|------|---------|
 | `died` | 无 | `is_alive` 从 `true` 变为 `false` 时 |
 | `revived` | 无 | `is_alive` 从 `false` 变为 `true` 时 |
-| `faction_changed` | `new_faction: Faction` | 阵营变更时（枚举值已定义，信号声明存在，当前未见主动 emit） |
 
 ## 公开属性（Properties）
 
@@ -40,11 +46,13 @@
 | `ragdoll_system` | `PlayerRagdollSystem` | 布娃娃系统引用 |
 | `movement_controller` | `PlayerMovementController` | 移动控制器引用 |
 | `collision_controller` | `PlayerCollisionController` | 主环境碰撞体唯一所有者 |
-| `foot_ik_controller` | `FootIKController` | 脚部 IK 控制器引用 |
+| `ik_rig` | `IKRig` | 双臂握枪 + 双脚贴地 IK |
 | `weapon_manager` | `WeaponManager` | 武器管理器引用 |
+| `weapon_feedback` | `PlayerWeaponFeedback` | 后坐力分配、换枪接线和携行重量同步 |
+| `ui_layer` | `PlayerUILayer` | 本地玩家界面装配层；AI 为空 |
 | `animation_controller` | `PlayerAnimationController` | 动画控制器引用 |
 
-`BasePlayer` 同时是玩家子系统的组合根：它负责连接 stance 信号，并通过公开的纯数值接口更新 movement、camera、model 与 collision。在这条姿态/碰撞数据流中，业务组件不互相保存引用；医疗 hitbox 包络以 `Callable -> AABB` 注入碰撞控制器。
+医疗 hitbox 包络以 `Callable -> AABB` 注入碰撞控制器。移动与相机控制器直接订阅 `stance_changed`。
 
 ## 公开方法（Methods）
 
@@ -55,17 +63,16 @@
 将 `is_alive` 设为 `true`，禁用布娃娃系统。若玩家已存活则直接返回。
 
 ### `set_controllable(enabled: bool) -> void`
-设置 `controllable` 标志并记录日志。切换为 `false` 时会立即调用 `movement_controller.clear_locomotion_state()`，结束冲刺/奔跑并清除步态、Shift 长按和起步爆发等瞬时移动状态，避免菜单或自由视角接管后恢复出旧输入。
+设置基础控制权并记录日志。`PlayerControlState` 结合存活状态和各组件的临时锁计算实际控制权，移动控制器在自己的更新周期处理控制权丢失。
 
 ### `reload_model() -> void`
-热重载模型，重新调用 `model_manager.load_model()`，供 Mod 运行时使用。
+热重载模型，重新调用 `model_manager.load_model()` 并走正常的 `model_loaded` 绑定流程。
 
 ## 依赖关系
 
-- **依赖：** `PlayerConfig`、`PlayerModelManager`、`PlayerCameraController`、`PlayerRagdollSystem`、`PlayerMovementController`、`FootIKController`、`HandIKController`、`SpineAimController`、`WeaponManager`、`PlayerAnimationController`、`GlobalLogger`
+- **依赖：** `PlayerConfig`、`PlayerModelManager`、`PlayerCameraController`、`PlayerRagdollSystem`、`PlayerMovementController`、`IKRig`、`WeaponManager`、`PlayerAnimationController`、`WeaponObstructionDetector`、`GlobalLogger`
 - **被依赖：** 场景树中的具体玩家场景节点；其他需要访问玩家子系统的外部系统
 
 ## 注意事项
 
-- `faction_changed` 信号已声明但代码中暂无主动 emit，外部若依赖该信号需自行调用或扩展 setter。
-- `_on_model_loaded()` 中会将模型从 `ModelManager` 下移到 `BasePlayer` 自身下，以确保变换跟随玩家根节点。
+- 模型加载前骨骼和武器挂点可能尚未就绪，组件应通过注入的状态提供者处理这种情况。

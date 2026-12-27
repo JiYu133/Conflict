@@ -2,8 +2,8 @@ class_name WeaponManager
 extends Node
 
 signal weapon_changed(new_weapon: BaseWeapon)
-signal weapon_fired(weapon: BaseWeapon)
 signal aiming_changed(aiming: bool)
+signal aim_input_requested(aiming: bool)
 
 ## 配件装备/卸载后由此信号通知 UI 更新
 signal attachment_equipped(slot_name: String, attachment_name: String)
@@ -16,6 +16,7 @@ var weapon_mount: Node3D
 var camera_controller: PlayerCameraController
 var settings_service
 var is_aiming: bool = false
+var _fire_gate: Callable
 
 var _weapon_anim_controller: WeaponAnimationController
 var _moving_parts_controller: WeaponMovingPartsController
@@ -41,6 +42,7 @@ func equip_weapon(weapon: BaseWeapon, emit_changed: bool = true) -> void:
 		_weapon_anim_controller = null
 		_moving_parts_controller = null
 	current_weapon = weapon
+	weapon.set_fire_gate(_fire_gate)
 	if weapon.fx_controller:
 		weapon.fx_controller.set_settings_service(settings_service)
 	if weapon_mount:
@@ -131,6 +133,35 @@ func set_settings_service(service) -> void:
 	if current_weapon and current_weapon.fx_controller:
 		current_weapon.fx_controller.set_settings_service(service)
 
+
+## The player forwards gameplay input after applying its control and UI gates.
+func handle_input(event: InputEvent) -> void:
+	if event.is_action_pressed("aim") or event.is_action_released("aim"):
+		var ads_mode := String(settings_service.get_value("controls/ads_input_mode", "hold")) if settings_service else "hold"
+		if event.is_action_pressed("aim"):
+			aim_input_requested.emit(not is_aiming if ads_mode == "toggle" else true)
+		elif ads_mode == "hold":
+			aim_input_requested.emit(false)
+	if event.is_action_pressed("reload"):
+		reload()
+	if event.is_action_pressed("fire"):
+		press_trigger()
+	if event.is_action_released("fire"):
+		release_trigger()
+	if event.is_action_pressed("clear_malfunction"):
+		attempt_malfunction_clearance()
+
+
+func on_owner_started_sprinting() -> void:
+	release_trigger()
+	cancel_aiming()
+
+
+func debug_refill_ammo() -> void:
+	if current_weapon:
+		current_weapon.debug_refill_ammo()
+
+
 func press_trigger() -> void:
 	if current_weapon:
 		current_weapon.press_trigger()
@@ -141,7 +172,7 @@ func release_trigger() -> void:
 
 func reload() -> void:
 	if current_weapon:
-		cancel_aiming()
+		set_aiming(false)
 		current_weapon.reload()
 
 func cycle_fire_mode() -> bool:
@@ -163,7 +194,7 @@ func set_fire_mode(mode: String) -> bool:
 
 func attempt_malfunction_clearance() -> void:
 	if current_weapon:
-		cancel_aiming()
+		set_aiming(false)
 		current_weapon.attempt_malfunction_clearance()
 
 func set_aiming(aiming: bool) -> void:
@@ -280,7 +311,8 @@ func _apply_ads_state() -> void:
 	camera_controller.set_ads_state(
 		is_aiming,
 		current_weapon.get_effective_ads_time(),
-		current_weapon.get_effective_fov_override()
+		current_weapon.get_effective_fov_override(),
+		current_weapon.config.ads_center_offset
 	)
 
 
@@ -311,39 +343,6 @@ func detach_attachment(slot_name: String) -> BaseAttachment:
 	return current_weapon.detach_attachment(slot_name)
 
 
-## 查询当前武器所有槽位状态，供改装 UI 渲染列表
-## 每项 Dictionary: { slot_name, slot_type, allowed_attachment_types, is_occupied, attachment_name, attachment_config }
-func get_attachment_slots() -> Array[Dictionary]:
-	var result: Array[Dictionary] = []
-	if not current_weapon or not current_weapon.attachment_manager:
-		return result
-	var am := current_weapon.attachment_manager
-	for slot_name in am.get_slot_names():
-		var slot: AttachmentSlot = am.get_slot(slot_name)
-		if not slot:
-			continue
-		result.append({
-			"slot_name": slot_name,
-			"slot_type": slot.slot_type,
-			"allowed_attachment_types": slot.allowed_attachment_types,
-			"is_occupied": slot.is_occupied,
-			"attachment_name": slot.current_attachment.config.attachment_name if slot.is_occupied else "",
-			"attachment_config": slot.current_attachment.config if slot.is_occupied else null,
-		})
-	return result
-
-
-## 返回当前场景中已注册槽位的类型列表；槽位来源是 AttachmentSlot Marker3D，不再读 WeaponConfig。
-func get_supported_slot_types() -> Array[AttachmentSlot.SlotType]:
-	var result: Array[AttachmentSlot.SlotType] = []
-	if not current_weapon or not current_weapon.attachment_manager:
-		return result
-	for slot in current_weapon.attachment_manager.get_slots():
-		if not result.has(slot.slot_type):
-			result.append(slot.slot_type)
-	return result
-
-
 ## 调整指定槽位配件的导轨位置（供改装 UI 滑动条调用）
 func set_rail_offset(slot_name: String, offset: float) -> void:
 	if current_weapon:
@@ -369,3 +368,13 @@ func _on_weapon_attachment_detached(slot: AttachmentSlot, attachment: BaseAttach
 	var slot_name: String = slot.get_slot_key()
 	attachment_detached.emit(slot_name)
 	_apply_ads_state()
+
+
+func set_fire_gate(gate: Callable) -> void:
+	_fire_gate = gate
+	if is_instance_valid(current_weapon):
+		current_weapon.set_fire_gate(gate)
+
+
+func can_fire() -> bool:
+	return is_instance_valid(current_weapon) and current_weapon.can_fire()

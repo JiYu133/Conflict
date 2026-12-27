@@ -1,6 +1,9 @@
 class_name HealthSystem
 extends Node
 
+## Defaults to the shared logger; callers may inject another LoggerService.
+var _logger: LoggerService = GlobalLogger
+
 # ============================================================
 # 医疗子系统
 # 功能：管理玩家的全部伤情、出血、意识状态；
@@ -79,7 +82,7 @@ func initialize(player: BasePlayer, config: HealthConfig) -> void:
 	if _player.model_manager:
 		_player.model_manager.model_loaded.connect(_on_model_loaded)
 	else:
-		GlobalLogger.warn("HealthSystem", "No model_manager found!")
+		_logger.warn("HealthSystem", "No model_manager found!")
 
 	# 死亡时销毁 hitbox（命中检测交给布娃娃 PhysicalBone3D）；复活时重建并重置生理状态
 	_player.died.connect(_on_player_died)
@@ -265,17 +268,6 @@ func get_effective_pain_level() -> float:
 		pain *= 1.0 - _config.morphine_pain_reduction
 	return clampf(pain - vitals.adrenaline_level * _config.adrenaline_pain_tolerance, 0.0, 1.0)
 
-func revive_from_unconscious() -> bool:
-	if _is_dead or current_state != MedicalEnums.HealthState.UNCONSCIOUS or not vitals:
-		return false
-	if vitals.perfusion < _config.revive_min_perfusion or vitals.oxygenation < _config.revive_min_oxygenation:
-		return false
-	current_state = MedicalEnums.HealthState.CRITICAL if vitals.get_blood_pct() <= _config.critical_blood_threshold_pct else MedicalEnums.HealthState.INJURED
-	vitals.consciousness_level = maxf(vitals.consciousness_level, _config.revive_min_oxygenation)
-	_player.regain_consciousness()
-	state_changed.emit(current_state)
-	consciousness_changed.emit(vitals.consciousness_level)
-	return true
 
 ## 为新一局出生重置医疗状态。不是救助或治疗 API。
 func reset_for_spawn() -> void:
@@ -335,23 +327,6 @@ func get_collision_envelope() -> AABB:
 		maximum = maximum.max(center)
 		has_center = true
 	return AABB(minimum, maximum - minimum) if has_center else AABB()
-
-
-func get_visual_body_bounds() -> AABB:
-	if not _player:
-		return AABB()
-	var merged := AABB()
-	var has_bounds := false
-	var player_inverse := _player.global_transform.affine_inverse()
-	for hitbox in _hitboxes:
-		if not is_instance_valid(hitbox):
-			continue
-		var bounds := hitbox.get_bounds_in_space(player_inverse)
-		if bounds.size == Vector3.ZERO:
-			continue
-		merged = merged.merge(bounds) if has_bounds else bounds
-		has_bounds = true
-	return merged if has_bounds else AABB()
 
 
 ## Resolves a presentation-safe snapshot of the most important external bleed.
@@ -480,11 +455,6 @@ func get_reload_speed_multiplier() -> float:
 	return _player.stamina_system.get_reload_speed_multiplier()
 
 
-## 当前疼痛等级（0.0–1.0）
-func get_pain_level() -> float:
-	return vitals.pain_level if vitals else 0.0
-
-
 ## 腿骨折或体力配置禁止时禁止跳跃
 func can_jump() -> bool:
 	if not vitals:
@@ -560,7 +530,7 @@ func _limb_bleed_multiplier(region: BodyRegion, arterial_mult: float, venous_mul
 func _apply_structural_damage(info: DamageInfo) -> void:
 	var region := vitals.get_region(info.body_part)
 	if not region:
-		GlobalLogger.warn("HealthSystem", "Unknown body part: %d" % info.body_part)
+		_logger.warn("HealthSystem", "Unknown body part: %d" % info.body_part)
 		return
 
 	# 动能 → 伤口严重度（无 HP 概念）
@@ -619,7 +589,7 @@ func _apply_vessel_damage(s: AnatomyStructure, wound: Wound) -> void:
 		wound.bleed_rate = maxi(wound.bleed_rate, s.severed_bleed) as MedicalEnums.BleedRate
 		if wound.type in [MedicalEnums.WoundType.PENETRATING, MedicalEnums.WoundType.LACERATION]:
 			wound.is_packable = true
-	GlobalLogger.info("HealthSystem", "Vessel severed: %s (%s, %s)" % [
+	_logger.info("HealthSystem", "Vessel severed: %s (%s, %s)" % [
 		s.display_name, MedicalEnums.BleedRate.keys()[s.severed_bleed],
 		"internal" if s.bleed_is_internal else "external"
 	])
@@ -643,7 +613,7 @@ func _apply_organ_damage(s: AnatomyStructure, wound: Wound, damage: float, regio
 		_lethal_organ_destroyed = true
 
 	organ_damaged.emit(s.body_part, s.structure_id, new_state)
-	GlobalLogger.info("HealthSystem", "Organ %s: damage %.2f (total %.2f) → %s" % [
+	_logger.info("HealthSystem", "Organ %s: damage %.2f (total %.2f) → %s" % [
 		s.display_name, damage, total, MedicalEnums.OrganState.keys()[new_state]
 	])
 
@@ -655,7 +625,7 @@ func _apply_bone_fracture(s: AnatomyStructure, wound: Wound, region: BodyRegion)
 	region.add_fracture(s.structure_id)
 	wound.pain_contribution += 0.3  # 骨折剧痛（P4 神经系统消费）
 	bone_fractured.emit(s.body_part, s.structure_id)
-	GlobalLogger.info("HealthSystem", "Bone fractured: %s" % s.display_name)
+	_logger.info("HealthSystem", "Bone fractured: %s" % s.display_name)
 
 ## 根据 DamageInfo 和 severity 构建 Wound 实例。
 ## WoundType 由伤害类型决定：BULLET→PENETRATING，EXPLOSION→BLAST_TRAUMA，其余→BLUNT_TRAUMA。
@@ -847,7 +817,7 @@ func _trigger_death(impact_direction: Vector3, include_impact_data: bool = true)
 	_is_dead = true
 
 	var death_type := _resolve_death_type(impact_direction)
-	GlobalLogger.info("HealthSystem", "Medical death (type: %s, dir: %s)" % [
+	_logger.info("HealthSystem", "Medical death (type: %s, dir: %s)" % [
 		PlayerRagdollSystem.DeathType.keys()[death_type],
 		impact_direction
 	])
@@ -931,7 +901,7 @@ func _create_hitboxes() -> void:
 	_destroy_hitboxes()
 
 	if not _player or not _player.model_manager or not _player.model_manager.skeleton:
-		GlobalLogger.warn("HealthSystem", "Cannot create hitboxes: skeleton not found")
+		_logger.warn("HealthSystem", "Cannot create hitboxes: skeleton not found")
 		return
 
 	var skeleton := _player.model_manager.skeleton
@@ -960,7 +930,7 @@ func _create_hitboxes() -> void:
 		var part_id: MedicalEnums.BodyPartId = bone_mapping[bone_name]
 		var bone_idx := skeleton.find_bone(bone_name)
 		if bone_idx < 0:
-			GlobalLogger.warn("HealthSystem", "Bone not found: " + bone_name)
+			_logger.warn("HealthSystem", "Bone not found: " + bone_name)
 			continue
 
 		# 创建 BoneAttachment3D 作为 hitbox 的父节点

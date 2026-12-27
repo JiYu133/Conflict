@@ -3,8 +3,8 @@ extends CanvasLayer
 ## 设置页只编辑玩家偏好草稿；PauseMenu 负责暂停与恢复玩家控制。
 
 const FONT_PATH := "res://assets/fonts/ConflictCJKUI.ttf"
-const KeybindStore = preload("res://classes/ui/settings/keybind_store.gd")
-const SettingsText = preload("res://classes/ui/settings/settings_text.gd")
+const KeybindStore = preload("res://classes/services/keybind_store.gd")
+const SettingsText = preload("res://classes/services/settings_text.gd")
 const AnimatedToggle = preload("res://classes/ui/settings/animated_toggle.gd")
 const BLUR_SHADER_PATH := "res://assets/shaders/death_blur.gdshader"
 const COL_BACKDROP := Color(0.0, 0.0, 0.0, 0.68)
@@ -238,55 +238,6 @@ func _finish_listen(input_binding) -> void:
 
 func _key_code(event: InputEventKey) -> int:
 	return event.physical_keycode if event.physical_keycode != 0 else event.keycode
-
-
-func _is_modifier_only_key(event: InputEventKey) -> bool:
-	return _key_code(event) in [KEY_CTRL, KEY_ALT, KEY_SHIFT, KEY_META]
-
-
-func _modifier_mask(key_code: int) -> int:
-	match key_code:
-		KEY_CTRL: return 1
-		KEY_ALT: return 2
-		KEY_SHIFT: return 4
-		KEY_META: return 8
-	return 0
-
-
-func _modifier_mask_from_key_event(event: InputEventKey) -> int:
-	var mask := 0
-	if event.ctrl_pressed:
-		mask |= _modifier_mask(KEY_CTRL)
-	if event.alt_pressed:
-		mask |= _modifier_mask(KEY_ALT)
-	if event.shift_pressed:
-		mask |= _modifier_mask(KEY_SHIFT)
-	if event.meta_pressed:
-		mask |= _modifier_mask(KEY_META)
-	return mask
-
-
-func _apply_modifier_mask(input_event: InputEvent) -> void:
-	for key_code in [KEY_CTRL, KEY_ALT, KEY_SHIFT, KEY_META]:
-		if _listening_modifier_mask & _modifier_mask(key_code):
-			_apply_modifier(input_event, key_code, true)
-
-
-func _apply_modifier(input_event: InputEvent, key_code: int, enabled: bool) -> void:
-	if input_event is InputEventKey:
-		var key_event := input_event as InputEventKey
-		match key_code:
-			KEY_CTRL: key_event.ctrl_pressed = enabled
-			KEY_ALT: key_event.alt_pressed = enabled
-			KEY_SHIFT: key_event.shift_pressed = enabled
-			KEY_META: key_event.meta_pressed = enabled
-	elif input_event is InputEventMouseButton:
-		var mouse_event := input_event as InputEventMouseButton
-		match key_code:
-			KEY_CTRL: mouse_event.ctrl_pressed = enabled
-			KEY_ALT: mouse_event.alt_pressed = enabled
-			KEY_SHIFT: mouse_event.shift_pressed = enabled
-			KEY_META: mouse_event.meta_pressed = enabled
 
 
 func _build_ui() -> void:
@@ -645,16 +596,6 @@ func _build_video_page() -> void:
 	_content_subtitle.text = "调整窗口显示方式、视觉特效和血腥内容显示。"
 	_add_section(SettingsText.SECTION_DISPLAY)
 	_add_window_mode_row()
-	_add_section(SettingsText.SECTION_OPTICS)
-	_add_option_row(
-		SettingsText.VIDEO_MAGNIFIED_SCOPE_MODE,
-		SettingsText.VIDEO_MAGNIFIED_SCOPE_MODE_HINT,
-		"graphics/magnified_scope_mode",
-		[
-			{"label": SettingsText.SCOPE_MODE_PIXEL_ZOOM, "value": "pixel_zoom"},
-			{"label": SettingsText.SCOPE_MODE_DUAL_CAMERA, "value": "dual_camera"},
-		]
-	)
 	_add_section(SettingsText.SECTION_COMFORT)
 	_add_slider_row(SettingsText.VIDEO_HIT_CAMERA_IMPACT, SettingsText.VIDEO_HIT_CAMERA_IMPACT_HINT, "graphics/hit_camera_impact", 0.0, 1.0, 0.05)
 	_add_slider_row(SettingsText.VIDEO_DAMAGE_BLUR, SettingsText.VIDEO_DAMAGE_BLUR_HINT, "graphics/damage_blur", 0.0, 1.0, 0.05)

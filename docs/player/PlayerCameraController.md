@@ -1,6 +1,6 @@
 # PlayerCameraController
 
-**文件路径：** `Classes/Player/player_camera_controller.gd`
+**文件路径：** `classes/player/controller/player_camera_controller.gd`
 **继承自：** `Node`
 
 ## 功能概述
@@ -61,7 +61,6 @@ func initialize(
 
 | 属性 | 类型 | 说明 |
 |------|------|------|
-| `camera_mount` | `Node3D`（只读） | 当前活动的摄像机挂载点，通过 `_camera_mount` 私有变量暴露 |
 | `model_camera` | `Camera3D`（只读） | 模型自带的摄像机（如有），通过 `_model_camera` 私有变量暴露 |
 
 ---
@@ -71,6 +70,10 @@ func initialize(
 ### `enable_camera() -> void`
 
 启用摄像机视角控制。从 `CameraConfig` 读取鼠标灵敏度与垂直角度限制，然后按优先级（挂载点 → 模型摄像机 → 骨骼创建）完成摄像机挂载，最后发出 `camera_ready` 信号并应用 FOV。
+
+### `setup_weapon_sway_pivot(weapon_mount: Node3D) -> Node3D`
+
+在 `weapon_mount` 下创建名为 `WeaponSwayPivot` 的 `Node3D` 节点并返回，供调用方将武器实际挂载到该支点之下以获得晃动效果。若支点已存在则直接返回现有实例。由 `BasePlayer._on_model_loaded` 在 `WeaponMount` 就绪后调用。
 
 ### `connect_movement_signals(movement: PlayerMovementController) -> void`
 
@@ -82,7 +85,7 @@ func initialize(
 
 ### `get_active_camera() -> Camera3D`
 
-返回当前活动的 `Camera3D`，供需要读取玩家视角的系统使用。
+返回当前活动的 `Camera3D`，供 `WeaponObstructionDetector` 等外部系统使用。
 
 死亡跟随期间返回的相机仍为同一活动相机，但其父节点为场景根，位置和朝向每帧由布娃娃物理骨骼驱动。
 
@@ -94,43 +97,30 @@ func initialize(
 
 起跳回调，由 `PlayerMovementController.jumped` 信号触发。向位置弹簧施加向上轻推冲量，向 pitch 弹簧施加轻微后仰冲量。
 
-### 移动时的身体朝向
+### 采样身体朝向
 
-站立或蹲走时，`_sync_moving_body_yaw()` 根据实际水平速度计算目标 yaw，并以 `MovementConfig.moving_body_turn_speed_degrees` 限制每秒最大转角。当速度方向相对视角的夹角不超过 `moving_body_velocity_yaw_threshold_degrees` 时，下半身朝速度方向转动；超过阈值的后方移动则保持身体面向视角，让移动混合树正常使用后退动画。视角与身体之间的剩余 yaw 由 `SpineAimController` 叠加到脊柱、颈部和头部，保持上半身/武器指向瞄准方向。
-
-俯卧移动继续由俯卧移动与原地转身动画控制，不走站立/蹲走的身体朝向同步路径。
+正常相机在读取头部姿态前调用 `PlayerTurnController.sync_moving_body_yaw()`，确保这一帧的身体旋转参与相机定位。身体转向、落地朝向混合和俯卧转身由转身控制器处理。[视角与转身](PlayerLookController.md)
 
 ---
 
-## 程序化摄像机效果层
+## 摄像机表现
 
-所有效果在 `_process(delta)` 中独立计算，最终以加法合成到摄像机变换。位置偏移（`pos_offset`）由层 1、2、3 求和后写入 `_active_camera.position`；旋转偏移由层 4 叠加到 `_vertical_angle` 后写入 `_active_camera.rotation.x`；Z 轴倾斜由层 5 在 `_process` 末尾统一写入 `_active_camera.rotation.z`（不在 `_update_tilt` 内部写，统一由 `_process` 负责）。
+### 头部位置稳定
 
-### 层 1：头部摆动（Head Bob）
+镜头位置跟随模型的摄像机挂点，水平和垂直弹簧使用 `CameraConfig.spring_stiffness_h/v` 与 `spring_damping_h/v` 平滑头部移动。步行与冲刺的速度和步态参数由 `MovementConfig` 管理。
 
-**控制开关：** `CameraConfig.bob_enabled`
-
-基于角色水平速度驱动垂直正弦轨迹，模拟步伐重心起伏：
-
-- 相位累加速率根据速度自动切换行走频率（`bob_frequency_walk`）和奔跑频率（`bob_frequency_run`）；切换阈值为 `walk_speed_reference × bob_run_threshold_multiplier`。
-- 振幅随水平速度线性缩放（`speed_t = h_speed / max_speed_reference`），低速轻微、高速明显。
-- 离地或速度低于 `bob_min_speed` 时，偏移以 `bob_return_speed` 速率 lerp 归零，相位同步重置，避免下次落地时跳跃。
-- **注意：** `bob_return_speed` 的 lerp 无 clamp 保护，帧率极低时可能产生过冲，见 `CameraConfig` 注意事项。
-
-相关配置键：`bob_enabled`、`bob_min_speed`、`bob_run_threshold_multiplier`、`bob_frequency_walk`、`bob_frequency_run`、`bob_amplitude_vertical`、`bob_return_speed`、`walk_speed_reference`、`max_speed_reference`
-
-### 层 2：呼吸摆动（Breathing）
+### 呼吸摆动（Breathing）
 
 **控制开关：** `CameraConfig.breathe_enabled`
 
 静止或低速时叠加低频 sine 漂移，模拟持枪自然呼吸感：
 
 - 垂直分量为全频 `sin(phase × TAU)`，水平分量为半频 `sin(phase × TAU × 0.5)`。
-- 权重 `weight = 1 - clamp(h_speed / breathe_max_speed, 0, 1)`：速度超过 `breathe_max_speed` 时效果线性淡出，与头部摆动层平滑交接，两者不会同时全强度叠加。
+- 权重 `weight = 1 - clamp(h_speed / breathe_max_speed, 0, 1)`：随速度增加线性淡出。
 
 相关配置键：`breathe_frequency`、`breathe_amplitude_vertical`、`breathe_amplitude_horizontal`、`breathe_max_speed`
 
-### 层 3：落地冲击（Landing Impact）
+### 落地冲击（Landing Impact）
 
 **控制开关：** `CameraConfig.land_impact_enabled`
 
@@ -142,7 +132,7 @@ func initialize(
 
 相关配置键：`land_impact_impulse`、`land_impact_velocity_scale`、`land_impact_stiffness`、`land_impact_damping`、`land_pitch_impulse`、`land_pitch_stiffness`、`land_pitch_damping`、`jump_lift_impulse`、`jump_pitch_impulse`
 
-### 层 4：后座（Recoil）
+### 后座（Recoil）
 
 **依赖：** 外部通过 `set_recoil_component()` 注入 `RecoilComponent`
 
@@ -152,21 +142,20 @@ func initialize(
 - **水平后座（yaw）：** 叠加视觉弹簧角度，不修改 `_view_yaw`、玩家 yaw 或弹道方向。
 - **ADS：** 使用 `recoil_ads_stiffness_multiplier` 提高镜头回正刚度；不改变武器物理冲量。
 
-### 层 5：速度倾斜（Tilt）
+### 武器晃动（Weapon Sway）
 
-**控制开关：** `CameraConfig.tilt_enabled`
+**控制开关：** `CameraConfig.sway_enabled`  
+**作用节点：** `_sway_pivot`（`WeaponSwayPivot`），不影响摄像机旋转
 
-根据角色局部坐标系的横向速度，将摄像机沿 Z 轴轻微倾斜，模拟重心偏移感：
+三层效果叠加，作用于 `WeaponMount` 下的支点节点：
 
-- 将世界空间速度转换到玩家局部坐标系，取 X 分量（向右为正）。
-- 目标倾斜角：`-clamp(lateral_speed / max_speed_reference, -1, 1) × tilt_max_angle`（方向取反：向右跑 → 相机左倾）。
-- 以 `tilt_speed` 平滑 lerp 到目标角度，结果存入 `_tilt_angle`；`_process` 末尾统一将其写入 `_active_camera.rotation.z`。
+- **层 A（look sway）：** 鼠标移动量 `_mouse_delta` 分别乘以 `sway_look_amount`（横滚/Z 轴）和 `sway_look_amount_pitch`（俯仰/X 轴）驱动支点旋转目标，lerp 平滑归位，模拟武器惯性滞后。
+- **层 B（move sway）：** 角色速度转换到局部坐标系后乘以 `sway_move_amount × sway_move_scale_*`，驱动支点位置偏移（X/Y 轴），模拟持枪重量在运动中的晃动。空中时 Y 速度非零，会产生额外垂直偏移。
+- **层 C（weapon lag）：** 由 `weapon_lag_enabled` 独立控制。鼠标输入乘以灵敏度后叠加到 yaw/pitch 积累量，每帧钳制到 `weapon_lag_max` 后再 lerp 归零，产生转头时武器的惯性滞后感。**仅在 `sway_enabled = true` 时生效**；`look sway` 使用原始像素输入，`weapon lag` 乘以 `mouse_sensitivity`，两者量纲不同，调整灵敏度时 lag 效果会同步缩放但 sway 不会。
 
-相关配置键：`tilt_max_angle`、`tilt_speed`、`max_speed_reference`
+Z 轴（`position.z`）保留给 `WeaponObstructionDetector` 控制收枪偏移，本控制器仅写 X/Y。
 
-### 武器展示边界
-
-摄像机控制器不再驱动武器支点、武器晃动或 ADS 位置。`WeaponMount` 始终由右手动画提供姿态；`WeaponPresentationController` 只在其子支点上写入 ADS 的 X/Y 展示偏移，不读取或写入手骨骼，也不修改摄像机。武器深度/遮挡属于独立组件，不能与该支点的 X/Y 所有权混用。
+相关配置键：`sway_enabled`、`sway_look_amount`、`sway_look_amount_pitch`、`sway_move_amount`、`sway_move_scale_horizontal`、`sway_move_scale_vertical`、`sway_speed`、`weapon_lag_enabled`、`weapon_lag_scale`、`weapon_lag_max`、`weapon_lag_return_speed`
 
 ---
 
@@ -210,7 +199,7 @@ func initialize(
 
 ## 注意事项
 
-- **摄像机控制器不再拥有武器支点。** `WeaponPresentationController` 只改展示支点 X/Y，不读写相机或手骨骼；深度偏移由独立逻辑拥有。
+- **武器晃动只修改 `_sway_pivot` 的 X/Y 轴，Z 轴保留给外部系统。** `WeaponObstructionDetector` 等组件通过修改 `_sway_pivot.position.z` 实现收枪偏移，若此控制器也写入 Z 轴将产生冲突。见代码注释：`# 只插值 X/Y，Z 轴留给 WeaponObstructionDetector 控制收枪偏移`。
 
 - **后座不修改 `_vertical_angle`、`_view_yaw` 或玩家 yaw。** 后座角度仅在写入 `_active_camera.global_rotation` 时临时叠加，保证恢复后鼠标视角、准星基准和枪口瞄准状态不漂移。
 

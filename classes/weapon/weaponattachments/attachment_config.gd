@@ -42,13 +42,11 @@ extends Resource
 ## 自动装配时优先尝试的槽位名，按顺序回退；如 ["SideRailLeft", "SideRailRight"]
 @export var preferred_slot_names: Array[String] = []
 
-# ──────────────────────────── 数值修正 ────────────────────────────
-@export_group("散布修正")
-## 腰射散布修正：负值 = 减少散布 / Hip-fire spread modifier; negative = tighter
-@export var hipfire_spread_modifier: float = 0.0
-
-## 机瞄散布修正：负值 = 减少散布 / ADS spread modifier; negative = tighter
-@export var ads_spread_modifier: float = 0.0
+# ──────────────────────────── 旧数据兼容 ────────────────────────────
+## Deprecated. ADS does not change projectile accuracy; retained so existing
+## .tres resources load without losing serialized data.
+@export_storage var hipfire_spread_modifier: float = 0.0
+@export_storage var ads_spread_modifier: float = 0.0
 
 # ──────────────────────────── 后座修正 ────────────────────────────
 @export_group("后座修正")
@@ -68,7 +66,7 @@ extends Resource
 ## 配件局部质心偏移，默认在挂载点中心
 @export var center_of_mass_local: Vector3 = Vector3.ZERO
 
-## 瞄准速度修正：正值 = 更快瞄准 / ADS speed modifier; positive = faster aim
+## ADS 时间修正（秒）：叠加到武器 ads_time；负值更快，正值更慢。
 @export var ads_speed_modifier: float = 0.0
 
 # ──────────────────────────── 视野与光学 ────────────────────────────

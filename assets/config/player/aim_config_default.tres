@@ -1,0 +1,8 @@
+[gd_resource type="Resource" script_class="AimConfig" format=3 uid="uid://d36s35ui66nmt"]
+
+[ext_resource type="Script" uid="uid://c45fiv2nnfkqj" path="res://classes/player/config/aim_config.gd" id="1_aim"]
+
+[resource]
+script = ExtResource("1_aim")
+raise_speed = 0.7000000000000001
+breathing_frequency_hz = 0.5

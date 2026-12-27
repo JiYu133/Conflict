@@ -98,11 +98,6 @@ func rebuild(weapon_cfg: WeaponConfig, am: AttachmentManager) -> void:
 	_compute_impulse()
 
 
-func get_shot_angular_impulse() -> Vector2:
-	var shot := get_shot_impulse()
-	return shot["angular_velocity"]
-
-
 func get_shot_impulse() -> Dictionary:
 	var variation := 0.02
 	if barrel_config:

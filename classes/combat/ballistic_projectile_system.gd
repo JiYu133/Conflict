@@ -6,10 +6,6 @@ extends Node
 
 const DEFAULT_ENVIRONMENT = preload("res://assets/config/ballistics/default_environment.tres")
 const ENVIRONMENT_IMPACT_EFFECT = preload("res://classes/combat/environment_impact_effect.gd")
-## Legacy constants retained for callers that used the original fixed limits.
-const MAX_RANGE_M: float = 2000.0
-const MAX_FLIGHT_TIME_S: float = 8.0
-const MIN_SPEED_MPS: float = 40.0
 const MAX_ACTIVE_BULLETS: int = 256
 const HIT_MASK: int = PhysicsLayers.BALLISTIC_TARGETS
 const COLLISION_EPSILON_M: float = 0.002
@@ -38,23 +34,9 @@ func _ready() -> void:
 	])
 
 
-## Replace the runtime environment. Passing null restores standard sea-level data.
-func set_environment(config: BallisticEnvironmentConfig) -> void:
-	_environment = config if config else DEFAULT_ENVIRONMENT
-
-
-func get_environment() -> BallisticEnvironmentConfig:
-	return _environment
-
-
 ## Public material parsing entry point for map and gameplay code.
 static func get_surface_config(collider: Object) -> BallisticSurfaceConfig:
 	return BallisticSurfaceConfig.from_collider(collider)
-
-
-## Alias kept explicit for callers that prefer the word "resolve".
-static func resolve_surface_config(collider: Object) -> BallisticSurfaceConfig:
-	return get_surface_config(collider)
 
 
 ## Spawn a bullet at the muzzle. The source camera is deliberately not an input.
@@ -368,6 +350,3 @@ func _destroy_bullet_visual(b: Dictionary) -> void:
 	if is_instance_valid(tracer):
 		tracer.queue_free()
 
-
-func get_active_bullet_count() -> int:
-	return _bullets.size()

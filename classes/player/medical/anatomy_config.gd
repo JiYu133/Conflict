@@ -14,6 +14,8 @@ extends Resource
 @export_group("结构列表 / Structures")
 ## 全身内部结构。留空 = 运行时使用 create_default() 内置模板
 @export var structures: Array[AnatomyStructure] = []
+## 在胸部局部坐标系中拖动 Heart，修改 Shape.radius 调整半径。留空则使用结构参数。
+@export var heart_template: PackedScene
 
 @export_group("伤道求解 / Wound Channel")
 ## 每千焦动能的伤道长度（米/kJ）。5.45×39 满动能 ~1.3kJ → 伤道 ~0.8m（贯穿部位）
@@ -39,8 +41,25 @@ func get_structures_for_bone(bone_name: String) -> Array:
 			var key: String = (s as AnatomyStructure).anchor_bone
 			if not _bone_lookup.has(key):
 				_bone_lookup[key] = []
-			(_bone_lookup[key] as Array).append(s)
+			var resolved := _resolve_heart(s) if heart_template and s.structure_id == &"heart" else s
+			(_bone_lookup[key] as Array).append(resolved)
 	return _bone_lookup.get(bone_name, [])
+
+
+## 仅在建立缓存时读取校准场景。调试网格与命中判定共用球体，不额外注册碰撞层。
+func _resolve_heart(source: AnatomyStructure) -> AnatomyStructure:
+	var template := heart_template.instantiate()
+	var sphere := template.get_node_or_null("Heart") as CollisionShape3D
+	var result := source
+	if sphere and sphere.shape is SphereShape3D:
+		result = source.duplicate() as AnatomyStructure
+		result.start_point = sphere.position
+		result.end_point = sphere.position
+		result.radius = (sphere.shape as SphereShape3D).radius
+	else:
+		push_warning("Heart template requires a Heart node with SphereShape3D")
+	template.free()
+	return result
 
 
 ## 返回归属指定身体部位的全部结构（盲判回退路径用）
@@ -79,7 +98,7 @@ static func create_default() -> AnatomyConfig:
 	# ── 胸部（Spine2 胶囊 r0.18/h0.35）──────────────────────
 	list.append(_make(&"heart", "心脏", MedicalEnums.StructureType.ORGAN,
 		MedicalEnums.BodyPartId.TORSO, "mixamorig_Spine2",
-		Vector3(0.02, -0.04, 0.04), Vector3(0.02, 0.05, 0.04), 0.055,
+		Vector3.ZERO, Vector3.ZERO, 0.055,
 		{ "min_damage_energy": 80.0, "blind_hit_probability": 0.08,
 		  "destroy_damage_threshold": 0.6, "lethal_when_destroyed": true,
 		  "internal_bleed_damaged": MedicalEnums.BleedRate.ARTERIAL,
@@ -190,6 +209,7 @@ static func create_default() -> AnatomyConfig:
 		Vector3(0, -0.11, 0), Vector3(0, 0.02, 0), 0.013,
 		{ "min_damage_energy": 220.0, "blind_hit_probability": 0.12 })
 
+	config.heart_template = preload("res://assets/config/medic/heart_hitbox.tscn")
 	config.structures = list
 	return config
 

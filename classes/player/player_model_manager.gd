@@ -53,15 +53,14 @@ var _player_config: PlayerConfig             # 玩家配置（碰撞体参数等
 ## 从 PlayerConfig 中读取 model_scene（PackedScene）并实例化，
 ## 然后自动查找骨骼和动画系统。
 func load_model(player_config: PlayerConfig = null) -> void:
-	var scene = player_config.model_scene
-	var model_lookup_config = player_config.model_config
+	var scene := player_config.model_scene if player_config else null
 
 	if not scene:
 		push_error("模型场景为空")
 		return
 
-	_model_lookup_config = model_lookup_config if model_lookup_config else ModelLookupConfig.new()
-	_player_config = player_config if player_config else PlayerConfig.new()
+	_model_lookup_config = player_config.model_config if player_config.model_config else ModelLookupConfig.new()
+	_player_config = player_config
 
 	# 先实例化新模型，验证可用后再卸载旧的
 	# 避免新模型失败时玩家变成无模型的隐形人
@@ -111,6 +110,44 @@ func unload_model() -> void:
 func set_model_vertical_offset(value: float) -> void:
 	if is_instance_valid(_model_node):
 		_model_node.position.y = value
+
+
+func apply_stance_geometry(stance: float, prone_blend: float) -> void:
+	var config := _player_config.movement_config if _player_config else null
+	if not config:
+		return
+	# Keep the mesh root independent of clip-specific hitbox bounds.
+	var non_prone_y := lerpf(config.model_y_offset, config.crouch_y_offset, stance)
+	set_model_vertical_offset(lerpf(non_prone_y, config.prone_model_y_offset, prone_blend))
+
+
+func configure_world_visuals() -> void:
+	if not is_instance_valid(_model_node):
+		return
+	for node in _model_node.find_children("*", "Camera3D", true, false):
+		var camera := node as Camera3D
+		camera.current = false
+		camera.process_mode = Node.PROCESS_MODE_DISABLED
+
+	_model_node.visible = true
+	for node in _model_node.find_children("*", "MeshInstance3D", true, false):
+		var mesh := node as MeshInstance3D
+		if _is_medical_debug_mesh(mesh):
+			continue
+		mesh.visible = true
+		# Heads authored for first person may be shadow-only on layer 2.
+		if (mesh.layers & 2) != 0:
+			mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+		mesh.layers |= 1
+
+
+func _is_medical_debug_mesh(mesh: MeshInstance3D) -> bool:
+	var ancestor := mesh.get_parent()
+	while ancestor and ancestor != _model_node:
+		if ancestor is BodyHitbox:
+			return true
+		ancestor = ancestor.get_parent()
+	return false
 
 
 # ============================================================

@@ -12,7 +12,6 @@
 | 信号 | 参数 | 说明 |
 |------|------|------|
 | `weapon_changed` | `new_weapon: BaseWeapon` | 装备新武器时 |
-| `weapon_fired` | `weapon: BaseWeapon` | 预留 |
 | `attachment_equipped` | `slot_name, attachment_name` | 配件装备后 |
 | `attachment_detached` | `slot_name` | 配件卸下后 |
 | `weapon_stats_changed` | — | 配件变更导致数值重算后 |
@@ -39,13 +38,6 @@ weapon_manager.equip_attachment_auto(barrel_config) -> bool
 
 # 卸下配件，返回被卸下的实例
 weapon_manager.detach_attachment("Barrel") -> BaseAttachment
-
-# 查询所有槽位状态（供改装 UI 渲染）
-# 每项: { slot_name, slot_type, allowed_attachment_types, is_occupied, attachment_name, attachment_config }
-weapon_manager.get_attachment_slots() -> Array[Dictionary]
-
-# 查询当前场景中已注册槽位的类型列表；来源是 AttachmentSlot Marker3D，不再读取 WeaponConfig
-weapon_manager.get_supported_slot_types() -> Array[AttachmentSlot.SlotType]
 
 # 调整导轨配件前后位置（供改装 UI 滑动条）
 weapon_manager.set_rail_offset("OpticRail", 0.02)

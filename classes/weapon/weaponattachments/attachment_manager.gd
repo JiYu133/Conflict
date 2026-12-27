@@ -33,8 +33,6 @@ var parent_weapon: BaseWeapon
 var _slots: Dictionary = {}  # {String: AttachmentSlot}
 
 # 数值缓存（attachments_changed 时重建）
-var _cache_spread_ads: float = 0.0
-var _cache_spread_hip: float = 0.0
 var _cache_ads_speed: float = 0.0
 var _cache_weight: float = 0.0
 var _cache_length: float = 0.0
@@ -158,6 +156,15 @@ func get_attachment_in_slot(slot_name: String) -> BaseAttachment:
 	return null
 
 
+## Returns the first installed config with this script in slot registration order.
+func get_attachment_config(config_script: Script) -> AttachmentConfig:
+	for slot in _slots.values():
+		var attachment: BaseAttachment = slot.current_attachment
+		if slot.is_occupied and attachment and attachment.config and attachment.config.get_script() == config_script:
+			return attachment.config
+	return null
+
+
 ## 返回指定类型的第一个已装配配件。
 ## 管理器只提供查询，不承担配件行为或武器逻辑。
 func get_attachment_of_type(attachment_type: AttachmentConfig.AttachmentType) -> BaseAttachment:
@@ -225,8 +232,6 @@ func get_rail_offset(slot_name: String) -> float:
 
 func _rebuild_cache() -> void:
 	var atts := get_all_attachments()
-	_cache_spread_ads = 0.0
-	_cache_spread_hip = 0.0
 	_cache_ads_speed = 0.0
 	_cache_weight = 0.0
 	_cache_length = 0.0
@@ -236,8 +241,6 @@ func _rebuild_cache() -> void:
 	_cache_magnification = 1.0
 	_cache_fov = -1.0
 	for att in atts:
-		_cache_spread_ads += att.get_spread_modifier(true)
-		_cache_spread_hip += att.get_spread_modifier(false)
 		_cache_ads_speed += att.get_ads_speed_modifier()
 		_cache_weight += att.get_weight()
 		_cache_length += att.get_length_modifier()
@@ -255,9 +258,6 @@ func _rebuild_cache() -> void:
 
 
 # ──────────────────────────── 数值查询（读缓存） ────────────────────────────
-
-func get_total_spread_modifier(is_ads: bool) -> float:
-	return _cache_spread_ads if is_ads else _cache_spread_hip
 
 func get_total_ads_speed_modifier() -> float:
 	return _cache_ads_speed
@@ -282,3 +282,10 @@ func get_magnification() -> float:
 
 func get_fov_override() -> float:
 	return _cache_fov
+
+
+func get_active_optic() -> OpticAttachment:
+	for att in get_all_attachments():
+		if att is OpticAttachment and (att as OpticAttachment).is_optic_active():
+			return att as OpticAttachment
+	return null

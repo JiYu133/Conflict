@@ -28,15 +28,6 @@ func add_member(bot: BasePlayer) -> void:
 		elect_leader()
 
 
-func remove_member(bot: BasePlayer) -> void:
-	members.erase(bot)
-	cover_assignments.erase(bot.get_instance_id() if bot else -1)
-	assault_assignments.erase(bot.get_instance_id() if bot else -1)
-	if leader == bot:
-		leader = null
-	elect_leader()
-
-
 func elect_leader() -> BasePlayer:
 	if is_instance_valid(leader) and leader.is_alive:
 		return leader
@@ -91,20 +82,6 @@ func tick(delta: float, now: float, profile: AIProfile) -> void:
 
 func is_covering(bot: BasePlayer) -> bool:
 	return cover_assignments.has(bot.get_instance_id())
-
-
-func is_assaulting(bot: BasePlayer) -> bool:
-	return assault_assignments.has(bot.get_instance_id())
-
-
-func get_role(bot: BasePlayer) -> String:
-	if bot == leader:
-		return "leader"
-	if is_covering(bot):
-		return "suppress"
-	if is_assaulting(bot):
-		return "assault"
-	return "patrol"
 
 
 func issue_player_command(command: AIBlackboard.SquadCommand, player: BasePlayer, now: float) -> void:

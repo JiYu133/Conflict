@@ -23,7 +23,7 @@ AIPlayer 的玩法配置分为三层：`EncounterConfig` 选择阵营配置池�
 
 1. 复制一个最接近目标的 `AIProfile`，例如把 `ai_recruit_profile.tres`
    复制为 `ai_assault_profile.tres`，并在 Inspector 调整感知、反应、瞄准、
-   点射、跑步、蹲伏、压制和撤退阈值。
+   点射、蹲伏、压制和撤退阈值。
 2. 复制 `ai_friendly_regular.tres` 或 `ai_enemy_regular.tres` 为新的
    `AIConfig`。给它设置显示名称，并把四个情境 Profile 指向所需资源。
    同一 Profile 可以复用在多个情境；需要战斗和撤退明显不同才拆分。
@@ -57,9 +57,13 @@ AIPlayer 会复制本局玩家的角色与真实武器配置；设置它们才�
 
 打开 `assets/config/ai/trees/ai_default_behavior_tree.tres`，用 LimboAI 编辑器替换根任务或建立子树，然后把保存后的资源赋给某个 `AIConfig.behavior_tree`。运行时 `AIPlayerManager` 创建 AIPlayer，`EncounterAIDirector` 将该资源交给 AIPlayer 的 `BTPlayer` 执行。
 
-行为树任务通过 AIPlayer 的 `ai_player_brain` 元数据取得执行对象。移动必须调用 AIPlayer 的虚拟输入，开火必须调用武器扳机输入；不要在任务中直接写 `velocity`、生成子弹或调用伤害接口。
+默认树的分支、黑板变量、自定义任务和瞄准接口见
+[AI 系统概览](ai/AISystemOverview.md#行为树)。改结构后若想恢复默认树，可运行
+`tools/build_ai_behavior_tree.gd`（会覆盖该资源）。
 
-`AIProfile` 中的感知、反应、记忆、射击、弹药、跑步、撤退冲刺和蹲伏字段都会在运行时生效。医疗互助暂未接入行为树。
+行为树任务通过 AIPlayer 的 `ai_player_brain` 元数据取得执行对象（`AIBT.brain_of(agent)`）。移动必须调用 AIPlayer 的虚拟输入，开火必须调用武器扳机输入；不要在任务中直接写 `velocity`、生成子弹或调用伤害接口。
+
+AI 前往目标和巡逻时默认步行。行为树的撤退任务可在 `sprint_when_retreating` 开启时请求冲刺，冲刺受与玩家相同的姿态、体力和伤情限制。医疗互助暂未接入行为树。
 
 ## 关卡资源
 

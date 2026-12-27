@@ -1,5 +1,8 @@
 extends CanvasLayer
 
+## Defaults to the shared logger; callers may inject another LoggerService.
+var _logger: LoggerService = GlobalLogger
+
 ## 武器改装界面（军械档案 / Ordnance Dossier 风格）
 ##
 ## 布局：武器 3D 侧视图居中，各挂载点用贝塞尔引线牵引到左右两侧的槽位卡片；
@@ -20,7 +23,7 @@ const GRID_SHADER_PATH := "res://assets/shaders/blueprint_grid.gdshader"
 const AttachmentCatalog = preload("res://classes/ui/weapon_mod/attachment_catalog.gd")
 const WeaponPreviewScript = preload("res://classes/ui/weapon_mod/weapon_preview.gd")
 const CalloutLayerScript = preload("res://classes/ui/weapon_mod/weapon_callout_layer.gd")
-const MOD_CONFIG = preload("res://assets/config/ui/weapon_mod_config.tres")
+const MOD_CONFIG_PATH := "res://assets/config/ui/weapon_mod_config.tres"
 
 # 配色沿用设置页
 const COL_BACKDROP := Color(0.0, 0.0, 0.0, 0.68)
@@ -44,7 +47,7 @@ signal closed
 var _player
 var _open := false
 var _theme: Theme
-var _config: WeaponModConfig = MOD_CONFIG
+var _config: WeaponModConfig
 var _background_blur_layer: CanvasLayer
 
 var _preview: WeaponPreview
@@ -135,6 +138,9 @@ func close() -> void:
 
 func _ready() -> void:
 	layer = 22
+	_config = load(MOD_CONFIG_PATH) as WeaponModConfig
+	if not _config:
+		_config = WeaponModConfig.new()
 	_theme = Theme.new()
 	if ResourceLoader.exists(FONT_PATH):
 		_theme.default_font = load(FONT_PATH)
@@ -1123,7 +1129,7 @@ func _apply_changes() -> void:
 	for slot_name in _draft_rail_offsets:
 		am.set_rail_offset(slot_name, float(_draft_rail_offsets[slot_name]))
 	_dirty = false
-	GlobalLogger.info("WeaponMod", "改装已应用到武器")
+	_logger.info("WeaponMod", "改装已应用到武器")
 	_rebuild_all()
 
 
