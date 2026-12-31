@@ -58,23 +58,37 @@ BasePlayer             与玩家完全相同的移动/武器/医疗实体
 |---|---|---|---|
 | 1 | Incapacitated | `is_incapacitated` | 原地不动 |
 | 2 | Retreat | `retreat_order` | 到撤离点则驻守，否则冲刺去集结点 |
-| 3 | Clear malfunction | `weapon_malfunction` | 排障 |
-| 4 | Reload | `needs_reload` | 换弹 |
-| 5 | Ordered move | `command_ignores_enemies` | 执行"后撤/去任务点"命令（无视敌人） |
-| 6 | React to new target | 看见目标但反应时间未到 | 停下并转向目标 |
-| 7 | Suppress | 看见目标 且 被分配压制 | 瞄准 + 开火（suppress 档） |
-| 8 | Engage | 看见目标 且 在射程内 | 瞄准 + 开火（combat 档） |
-| 9 | Follow squad command | `has_command` | 执行其余小队命令 |
-| 10 | Chase | 看见目标（射程外） | 追向目标 |
-| 11 | Search | `has_enemy_memory` | 去最后已知位置，超时后遗忘 |
-| 12 | Move to objective | 未到任务点 | 跑向任务点 |
-| 13 | Patrol | — | 在任务点周围 8m 内随机走动、停留 |
+| 3 | Fall back after hit | `fall_back_after_hit` | 向个人撤退点移动，条件允许时冲刺 |
+| 4 | Clear malfunction | `weapon_malfunction` | 排障 |
+| 5 | Reload | `needs_reload` | 换弹 |
+| 6 | Ordered move | `command_ignores_enemies` | 执行当前优先的小队移动命令 |
+| 7 | React to new target | 看见目标但反应时间未到 | 停下并转向目标 |
+| 8 | Suppress | 看见目标 且 被分配压制 | 瞄准 + 开火（suppress 档） |
+| 9 | Engage | 看见目标 且 在射程内 | 瞄准 + 开火（combat 档） |
+| 10 | Follow squad command | `has_command` | 执行其余小队命令 |
+| 11 | Chase | 看见目标（射程外） | 追向目标 |
+| 12 | Search | `has_enemy_memory` | 去最后已知位置，超时后遗忘 |
+| 13 | Move to objective | 未到任务点 | 步行前往任务点 |
+| 14 | Patrol | — | 沿任务区内的两点路线步行，每次到点站定后再继续 |
 
 "瞄准 + 开火"是一个 `BTParallel`：**Aim At Target** 每帧通过瞄准接口转向目标，并把"是否已对准"写到黑板变量 `aim_ready`；**Fire At Target** 只在 `aim_ready` 为真时按 Profile 的点射节奏扣扳机。
 
 `Incapacitated` 不由决策逻辑主动进入——它是 `HealthSystem` 医疗状态（死亡/昏迷）的投影。这保证"AI 濒死"和"玩家濒死"是同一套判定。
 
+Bot 受攻击后在下一次行为树更新中做出决定。还能交战、弹药可用且攻击者在武器范围内并无遮挡时，Bot 将攻击者作为目标，使用正常的转身和瞄准流程。伤势危急、没有弹药或无法确认攻击者时，进入个人撤退分支，通过常规移动系统向符合方向的集合点或撤离点移动；没有合适的点时，使用短距离的临时后撤点。撤退途中不会因每次命中反复换方向。这不改变小队的撤退命令，也不负责受伤动画。
+
 ### 黑板变量
+
+LimboAI 的 `Blackboard` 是每个 Bot 私有的决策输入/输出；`AIBlackboard` 是小队共享的信息面。Brain 只把感知结果和小队信息投影到前者，任务不直接写共享对象。共享黑板的写入方、读取方和生命周期如下：
+
+| 信息 | 写入方 | 读取方 | 清理/过期 |
+|---|---|---|---|
+| `enemy_actor`、敌人位置、置信度 | Brain 感知扫描，或遭遇战/队友发布 | Brain 感知与 SquadCommander | `target_memory_time` 后由 `expire_enemy()` 清除 Actor/置信度，保留最后已知位置供 Search 使用 |
+| `retreat_order`、集结点 | EncounterAIDirector | Brain 的 LimboAI 黑板、Follow/Retreat 任务 | 由遭遇战明确调用 `clear_retreat()` |
+| `squad_command`、命令位置 | SquadCommander/玩家命令 | Brain 的 LimboAI 黑板、FollowSquadCommand | 由新命令覆盖，或显式 `clear_command()`；不会按时间自动取消 |
+| `cover_request`、事件日志 | Squad/遭遇战发布者 | SquadCommander 与调试器 | 请求由新请求覆盖，日志保留最近 64 条 |
+
+任务切换时由 Brain 交接移动、扳机、瞄准和姿态输入。LimboAI 可能先执行新分支再退出旧分支，因此旧任务只能释放自己仍持有的输入。AimAtTarget 负责调用 provider 的 `end_aim()`。
 
 由 `AIPlayerBrain.write_blackboard()` 每帧写入，可直接用于 Check Flag 或 LimboAI 内置的 `BTCheckVar`：
 
@@ -85,6 +99,7 @@ BasePlayer             与玩家完全相同的移动/武器/医疗实体
 | 位置（Vector3） | `objective_position`、`extraction_position`、`rally_position` |
 | 战术（bool） | `at_objective`、`at_extraction`、`retreat_order`、`is_suppressing`、`has_command`、`command_ignores_enemies` |
 | 自身（bool） | `weapon_malfunction`、`needs_reload`、`is_incapacitated` |
+| 个人撤退 | `fall_back_after_hit`、`hit_fallback_position` |
 | 瞄准输出 | `aim_ready`（由 Aim At Target 写入） |
 
 ### 自定义任务
@@ -101,7 +116,7 @@ BasePlayer             与玩家完全相同的移动/武器/医疗实体
 | Fire At Target | `aim_ready` 时点射 |
 | Reload Weapon / Clear Malfunction | 换弹 / 排障 |
 | Search Last Known | 搜索最后已知位置 |
-| Patrol Area | 在中心点周围随机巡逻 |
+| Patrol Area | 沿中心点两侧的固定路线步行，到点停留 |
 | Follow Squad Command | 执行玩家的小队命令 |
 
 任务一律通过 Brain 调用玩家接口：移动走虚拟输入，开火走扳机输入；不要在任务里直接写 `velocity`、生成子弹或调用伤害接口。
@@ -131,7 +146,7 @@ func update_aim(brain: AIPlayerBrain, target: BasePlayer, profile: AIProfile, de
 
 Brain 提供的瞄准相关工具：`get_eye_position()`、`get_target_aim_point(actor)`、`get_aim_direction()`（当前指令方向）、`get_muzzle_position()` / `get_muzzle_direction()`（枪管实际朝向）、`aim_at_direction(dir)`。
 
-默认实现 `AISimpleAim` 只是占位：以限定角速度把**枪管**（而不是眼睛）转向目标胸口，叠加 `aim_error_degrees` 的水平随机误差，每开一枪重新随机。它会测量视线与枪管之间的偏差并抵消，因此即使武器姿态让枪管偏离视线也能命中。
+默认实现 `AISimpleAim` 把目标方向转成限速的虚拟鼠标输入。视角、上身和脚步由玩家的视角控制器、脊柱瞄准和转身动画驱动。进入瞄准任务时开始举枪，举枪完成且枪口稳定对齐后才提交扳机输入。
 
 ## 感知
 
@@ -154,7 +169,7 @@ Brain 提供的瞄准相关工具：`get_eye_position()`、`get_target_aim_point
 | 分组 | 关键字段 | 作用 |
 |---|---|---|
 | Perception | `perception_distance` / `field_of_view_degrees` / `reaction_time` / `target_memory_time` / `aggression` | 何时发现、多快反应、记多久 |
-| Movement | `chase_distance` / `replan_interval` / `local_avoidance_distance` / `run_to_objective` / `crouch_in_combat` | 推进方式与重规划频率 |
+| Movement | `chase_distance` / `replan_interval` / `local_avoidance_distance` / `sprint_when_retreating` / `crouch_in_combat` | 寻路重规划、撤退冲刺与战斗姿态 |
 | Fire Control | `weapon_distance` / `aim_error_degrees` / `burst_length` / `fire_interval` / `minimum_ammo_ratio` | 交火距离、精度与节奏 |
 | Team Tactics | 掩护/突击分配相关、`search_duration` | 小队协同行为 |
 
@@ -181,6 +196,7 @@ AI 系统本身不定义胜负、目标或撤离。它只消费黑板上的 `obj
 ## 测试与调试
 
 - `tests/ai_behavior_check.tscn` — 真实 AIPlayer 端到端：瞄准接口未对准时不开火；两个 bot 从感知距离外出发，走向任务点、发现、瞄准、开火并命中。
+- `tests/ai_behavior_check.tscn` 还断言 Aim 分支被配置切换打断后，移动、瞄准和扳机输入均已清除。
 - `tests/ai_standalone_check.tscn` — 只用 `AIPlayerManager` 生成（同控制台）：自动获得 Brain、单独的 bot 会巡逻、敌对 bot 互相交火并命中。
 - `tests/ai_aim_check.tscn` — 视角/身体/脊柱/枪口的一致性。
 
@@ -189,5 +205,15 @@ AI 系统本身不定义胜负、目标或撤离。它只消费黑板上的 `obj
 ```text
 godot --headless --path . --fixed-fps 60 tests/ai_behavior_check.tscn
 ```
+
+`tools/build_ai_behavior_tree.gd` 仅用于首次初始化或有意重置资源；现有 `.tres` 存在时默认跳过，只有明确传入 `--force` 才会覆盖。日常维护应在 LimboAI 编辑器直接编辑 `ai_default_behavior_tree.tres`。
+
+## 实机测试清单
+
+1. 进入 `assets/map/TestMap.tscn`，在平坦空地生成一个 Bot，观察一轮巡逻。预期 Bot 沿同一条路线往返，到点站定，折返前播放转身动画。
+2. 在 Bot 旁生成同阵营玩家或队友并下达跟随命令。移动玩家到另一处，预期 Bot 跟随；下达“到任务点”，预期 Bot 走到点后停止移动。
+3. 让敌方 Bot 进入视野后立刻下达后撤或待命命令。预期当前移动/射击分支中断，Bot 改执行命令；撤销命令或发出新的推进命令后恢复对应行为。
+4. 在 LimboAI 调试器中选中 Bot 的 `BTPlayer`，观察分支从 `Patrol`/`Move to objective` 切到 `React`、`Engage`、`Search` 或 `Follow squad command`。预期高优先级分支位于树的上方并能看到动态序列的中断。
+5. 让目标短暂离开掩体后超过目标记忆时间。预期 Bot 到最后已知位置搜索，超时后停止追踪并回到任务点/巡逻；被队友重新发现时应重新进入交战。
 
 运行时可在 LimboAI 的调试面板查看每个 bot 的行为树状态；`AIPlayerBrain.activity` 记录最近启动的动作名。控制台（`` ` `` 键）提供 AI 生成与控制指令。

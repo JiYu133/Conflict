@@ -28,11 +28,29 @@ extends Resource
 ## 脊柱可分摊的最大低头角度（度）。
 @export_range(0.0, 89.0, 0.5) var max_look_down_degrees: float = 45.0
 
-## 水平转头相对身体的最大角度（度）。建议与 MovementConfig 的视角上限一致。
+## 正常瞄准时分摊给脊柱的最大水平偏转（度）。
 @export_range(0.0, 180.0, 0.5) var max_look_yaw_degrees: float = 90.0
+## 本地角色在地面移动时分摊给脊柱的最大水平偏转（度）。
+@export_range(0.0, 90.0, 0.5) var moving_max_look_yaw_degrees: float = 40.0
+
+## 头部水平限幅的参考骨骼，建议使用上胸，未找到时使用头部的父骨骼。
+@export var head_yaw_reference_bone_name: String = "mixamorig_Spine2"
+## 枪口与 ADS 对齐后，头部相对参考骨骼的单侧水平偏转上限（度）。
+@export_range(0.0, 90.0, 0.5) var max_head_yaw_degrees: float = 28.0
+## 加入自由观察偏移后，头部相对参考骨骼的单侧水平偏转上限（度）。
+@export_range(0.0, 90.0, 0.5) var max_free_look_head_yaw_degrees: float = 65.0
 
 ## 脊柱追随视角的速度；越大响应越快。
 @export_range(0.0, 30.0, 0.1) var response_speed: float = 14.0
 
 ## 总体旋转强度。用于保留一部分原始动画姿态。
 @export_range(0.0, 1.0, 0.01) var influence: float = 1.0
+
+@export_group("ADS 肩颈姿态")
+@export var ads_chest_bone_name: String = "mixamorig_Spine2"
+@export var ads_shoulder_bone_name: String = "mixamorig_RightShoulder"
+## 上身前倾和持枪侧肩部抬起的角度（度）。
+@export_range(0.0, 12.0, 0.1) var ads_chest_lean_degrees: float = 3.0
+@export_range(0.0, 15.0, 0.1) var ads_shoulder_raise_degrees: float = 6.0
+## 头部沿水平瞄准坐标的右、上、后方向移动的距离（米）。
+@export var ads_head_offset: Vector3 = Vector3(0.025, -0.024, -0.028)

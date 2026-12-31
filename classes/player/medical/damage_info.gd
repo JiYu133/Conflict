@@ -36,10 +36,10 @@ var impact_velocity: float = 0.0
 var impact_mass_kg: float = 0.0
 
 # ── 伤道局部信息（P2 解剖模型；由 HitResolver 填入）──────────
-# 仅存活时命中 BodyHitbox 才有值；anchor_bone 为空 = 无伤道信息，
+# 命中可提供几何信息的 BodyHitbox 时才形成伤道，
 # AnatomySolver 走盲判回退路径（爆炸/调试注入/布娃娃命中）。
 
-## 命中 hitbox 锚定的骨骼名（如 "mixamorig_Spine2"）；"" = 无伤道信息
+## 命中 hitbox 锚定的骨骼名（如 "mixamorig_Spine2"）
 var anchor_bone: String = ""
 
 ## 入射点（hitbox 局部空间坐标，米）
@@ -48,6 +48,10 @@ var local_entry: Vector3 = Vector3.ZERO
 ## 弹道方向（hitbox 局部空间，归一化）
 var local_direction: Vector3 = Vector3.ZERO
 
+## True when HitResolver approximates the direction from a surface normal.
+var wound_direction_inferred: bool = false
+
 ## 是否携带可用于解剖求解的伤道信息
 func has_wound_channel() -> bool:
-	return anchor_bone != "" and local_direction != Vector3.ZERO
+	return not anchor_bone.is_empty() and local_entry.is_finite() \
+		and local_direction.is_finite() and not local_direction.is_zero_approx()

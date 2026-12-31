@@ -24,7 +24,6 @@ const ACTIONS: Array[Dictionary] = [
 	{ "action": "clear_malfunction", "display": SettingsText.ACTION_CLEAR_MALFUNCTION, "category": SettingsText.CATEGORY_COMBAT },
 	{ "action": "squad_command_radial", "display": SettingsText.ACTION_SQUAD_COMMAND_RADIAL, "category": SettingsText.CATEGORY_COMBAT },
 	{ "action": "weapon_mod_menu", "display": SettingsText.ACTION_WEAPON_MOD_MENU, "category": SettingsText.CATEGORY_DEBUG, "debug_only": true },
-	{ "action": "debug_revive", "display": SettingsText.ACTION_DEBUG_REVIVE, "category": SettingsText.CATEGORY_DEBUG, "debug_only": true },
 	{ "action": "console", "display": SettingsText.ACTION_CONSOLE, "hint": SettingsText.ACTION_CONSOLE_HINT, "category": SettingsText.CATEGORY_DEBUG },
 ]
 

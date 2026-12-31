@@ -11,14 +11,10 @@ extends Resource
 @export_group("基础速度")
 ## 行走速度（m/s）
 @export var walk_speed: float = 1.5
-## 奔跑速度（m/s）
-@export var run_speed: float = 3.5
 ## 冲刺速度（m/s）
 @export var sprint_speed: float = 6.0
 ## 蹲走速度（m/s）
 @export var crouch_speed: float = 1.0
-## 触发冲刺所需的最短按压时长（秒）
-@export var sprint_hold_threshold: float = 0.25
 
 # 物理参数 ────────────────────────────────────────────────────
 @export_group("地面与空中物理")
@@ -59,11 +55,11 @@ extends Resource
 @export_group("原地转身")
 ## 是否在移动受限时播放原地转身动画。
 @export var turn_in_place_enabled: bool = true
-## 视角与身体偏差达到此角度后触发原地转身。
+## 原地转身的触发角度，也是本地地面非俯卧状态的水平视角降敏阈值。
 @export_range(0.0, 180.0, 0.5) var turn_trigger_angle_degrees: float = 40.0
-## 移动中视角与身体偏差达到此角度时，强制播放下半身转身动画。
+## 原地转身或 AI 大角度转身时，允许连续播放转身片段的阈值。
 @export_range(45.0, 180.0, 0.5) var forced_turn_angle_degrees: float = 120.0
-## 原地转身和自由观察期间允许视角偏离身体的最大角度。
+## 自由观察、俯卧等仍有限幅的状态下，视角与身体的最大偏差。
 @export_range(0.0, 180.0, 0.5) var turn_view_limit_degrees: float = 90.0
 ## 视角受限时保留的最低输入灵敏度比例。
 @export_range(0.0, 1.0, 0.01) var turn_view_min_sensitivity_ratio: float = 0.25
@@ -85,11 +81,18 @@ extends Resource
 @export_range(0.0, 1.0, 0.01) var turn_constrained_acceleration_ratio: float = 0.25
 ## 原地转身动画切换和身体 yaw 过渡的混合时长（秒）。
 @export_range(0.0, 1.0, 0.01) var turn_transition_time: float = 0.12
-## 移动时身体追随基础视角的最大转向速度（度/秒）。
-## 上半身瞄准由 SpineAimController 独立叠加，因此移动时根节点不再直接跟随视角。
-@export_range(30.0, 1440.0, 10.0) var moving_body_turn_speed_degrees: float = 360.0
-## Deprecated compatibility setting. Lower-body direction comes from movement
-## intent and this threshold no longer changes body yaw.
+## 步行时身体追随基础视角的最大转向速度（度/秒）。
+@export_range(30.0, 1440.0, 10.0) var moving_body_turn_speed_degrees: float = 240.0
+@export_range(30.0, 1440.0, 10.0) var sprint_body_turn_speed_degrees: float = 330.0
+@export_range(90.0, 3600.0, 10.0) var moving_body_turn_acceleration_degrees: float = 1100.0
+## 视线与身体偏差达到此角度时，完全淡出移动方向偏转并向基础视线回正。
+@export_range(5.0, 150.0, 0.5) var moving_forced_turn_angle_degrees: float = 35.0
+@export_range(5.0, 150.0, 0.5) var sprint_forced_turn_angle_degrees: float = 20.0
+@export_range(90.0, 720.0, 10.0) var moving_forced_turn_speed_degrees: float = 480.0
+## 身体朝移动侧偏转的幅度，冲刺时更贴近基础视角。
+@export_range(0.0, 45.0, 0.5) var walk_body_travel_bias_degrees: float = 18.0
+@export_range(0.0, 90.0, 0.5) var sprint_body_travel_bias_degrees: float = 8.0
+## 速度与视角的方向差达到此值时退出移动偏转，保留后退步态。
 @export_range(0.0, 180.0, 1.0) var moving_body_velocity_yaw_threshold_degrees: float = 120.0
 
 # 运动手感 ────────────────────────────────────────────────────
@@ -100,14 +103,10 @@ extends Resource
 @export var burst_duration: float = 0.12
 ## 走路步频（Hz）
 @export var gait_frequency_walk: float = 1.8
-## 跑步步频（Hz）
-@export var gait_frequency_run: float = 2.5
 ## 冲刺步频（Hz）
 @export var gait_frequency_sprint: float = 3.2
 ## 走路速度波动振幅（m/s）
 @export var gait_amplitude_walk: float = 0.06
-## 跑步速度波动振幅（m/s）
-@export var gait_amplitude_run: float = 0.12
 ## 冲刺速度波动振幅（m/s）
 @export var gait_amplitude_sprint: float = 0.18
 

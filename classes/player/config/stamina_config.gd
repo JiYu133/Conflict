@@ -20,15 +20,13 @@ extends Resource
 @export_group("体力消耗")
 ## 冲刺时每秒消耗体力
 @export var sprint_cost_per_sec: float = 20.0
-## 奔跑时每秒消耗体力
-@export var run_cost_per_sec: float = 8.0
-## 行走时每秒消耗体力（满体力时仍按此值扣除）
-@export var walk_cost_per_sec: float = 0.5
+## 半蹲与趴下/起身过渡的基础每秒消耗
+@export var stance_cost_per_sec: float = 0.5
 ## 跳跃瞬间消耗体力
 @export var jump_cost: float = 15.0
-## 半蹲持续消耗倍率（walk_cost_per_sec × stance_value × 此倍率）
+## 半蹲持续消耗倍率（stance_cost_per_sec × stance_value × 此倍率）
 @export var crouch_cost_multiplier: float = 3.0
-## 趴下/起身过渡期间的体力消耗倍率（walk_cost_per_sec × 此倍率）。稳定趴下时不消耗体力。
+## 趴下/起身过渡期间的体力消耗倍率（stance_cost_per_sec × 此倍率）。稳定趴下时不消耗体力。
 @export var prone_transition_cost_multiplier: float = 3.0
 ## 俯卧翻滚首次消耗的体力值。
 @export var prone_roll_base_cost: float = 12.0
@@ -48,9 +46,9 @@ extends Resource
 @export_group("体力恢复")
 ## 静止时每秒恢复体力
 @export var recovery_rate_idle: float = 25.0
-## 行走时每秒恢复体力
+## 在地面上非冲刺移动、且姿态不消耗体力时，每秒恢复的体力
 @export var recovery_rate_walk: float = 12.0
-## 停止运动后到开始恢复之间的延迟（秒）
+## 开始静止恢复前的连续等待时间（秒）
 @export var recovery_delay: float = 1.0
 
 # 耗尽阈值 ────────────────────────────────────────────────────
@@ -69,8 +67,6 @@ extends Resource
 
 # 耗尽行为约束 ────────────────────────────────────────────────
 @export_group("耗尽行为约束")
-## 耗尽时禁止奔跑（快步行走）
-@export var exhausted_disable_run: bool = true
 ## 耗尽时禁止冲刺
 @export var exhausted_disable_sprint: bool = true
 ## 耗尽时禁止跳跃
@@ -78,9 +74,7 @@ extends Resource
 
 # 体力阈值行为 ────────────────────────────────────────────────
 @export_group("体力阈值行为")
-## 低于此体力百分比时禁止冲刺（0 = 仅耗尽时禁止）
+## 低于此体力比例时禁止冲刺（0 = 不额外设置最低比例）
 @export var sprint_disable_below: float = 0.0
-## 低于此体力百分比时禁止奔跑（0 = 仅耗尽时禁止）
-@export var run_disable_below: float = 0.0
 ## 低于此体力百分比时发出喘气信号
 @export var breath_signal_threshold: float = 0.3

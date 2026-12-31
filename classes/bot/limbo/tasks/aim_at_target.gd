@@ -33,7 +33,8 @@ func _enter() -> void:
 	_aiming_at = null
 	var brain := AIBT.brain_of(agent)
 	if brain:
-		brain.activity = get_task_name()
+		brain.begin_action(self)
+		brain.set_aiming(true)
 
 
 func _tick(delta: float) -> Status:
@@ -43,19 +44,24 @@ func _tick(delta: float) -> Status:
 		blackboard.set_var(ready_var, false)
 		return FAILURE
 	if target != _aiming_at:
+		if brain.active_aim == _aim:
+			_aim.end_aim(brain)
 		_aiming_at = target
 		_aim.begin_aim(brain, target)
 	brain.active_aim = _aim
 	var ready := _aim.update_aim(brain, target, brain.get_profile(profile_context), delta)
-	blackboard.set_var(ready_var, ready)
+	blackboard.set_var(ready_var, ready and brain.is_aim_pose_ready())
 	return RUNNING
 
 
 func _exit() -> void:
-	blackboard.set_var(ready_var, false)
 	var brain := AIBT.brain_of(agent)
-	if _aiming_at and brain:
-		_aim.end_aim(brain)
+	if brain:
+		if _aiming_at:
+			_aim.end_aim(brain)
 		if brain.active_aim == _aim:
 			brain.active_aim = null
+		if brain.active_aim == null:
+			blackboard.set_var(ready_var, false)
+		brain.end_action(self)
 	_aiming_at = null

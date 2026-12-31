@@ -58,7 +58,7 @@ func _register_actor(actor: Object) -> void:
 	brain.name = "AIPlayerBrain_%d" % ai_player.ai_player_id
 	add_child(brain)
 	var manager := ai_player.get_parent() as AIPlayerManager
-	brain.initialize(ai_player, squad, navigation_service, ai_player.ai_config)
+	brain.initialize(ai_player, squad, navigation_service, ai_player.ai_config, config)
 	if not ai_player.ai_config:
 		brain.apply_profile(_profile_for_faction(faction))
 	brains[ai_player.get_instance_id()] = brain

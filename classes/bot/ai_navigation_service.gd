@@ -71,7 +71,8 @@ func _avoid_local_obstacle(bot: BasePlayer, direction: Vector3) -> Vector3:
 	if not world:
 		return direction
 	var origin := bot.global_position + Vector3.UP * 0.8
-	var query := PhysicsRayQueryParameters3D.create(origin, origin + direction * local_avoidance_distance, 1)
+	var query := PhysicsRayQueryParameters3D.create(
+		origin, origin + direction * local_avoidance_distance, PhysicsLayers.PLAYER_MOVEMENT)
 	query.exclude = [bot.get_rid()]
 	var hit := world.direct_space_state.intersect_ray(query)
 	if hit.is_empty():

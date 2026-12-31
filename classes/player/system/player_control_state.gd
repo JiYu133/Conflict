@@ -4,18 +4,23 @@ extends Node
 ## 玩家控制权组件。
 ## 生命周期状态、临时输入接管和外部控制请求彼此独立，最终控制权由本组件统一计算。
 
+signal control_changed(enabled: bool)
+
 var _alive: bool = true
 var _base_enabled: bool = true
 var _locks: Dictionary = {}
 var _mouse_requests: Dictionary = {}
+var _controllable := true
 
 
 func set_alive(value: bool) -> void:
 	_alive = value
+	_update_control()
 
 
 func set_base_enabled(value: bool) -> void:
 	_base_enabled = value
+	_update_control()
 
 
 ## 新一局出生时清理上一局遗留的输入锁和鼠标请求。
@@ -25,17 +30,20 @@ func reset_for_spawn() -> void:
 	_base_enabled = true
 	_locks.clear()
 	_mouse_requests.clear()
+	_update_control()
 	_apply_mouse_mode()
 
 
 func acquire_lock(owner: String) -> void:
 	if not owner.is_empty():
 		_locks[owner] = true
+		_update_control()
 
 
 func release_lock(owner: String) -> void:
 	if not owner.is_empty():
 		_locks.erase(owner)
+		_update_control()
 
 
 func has_lock(owner: String) -> bool:
@@ -43,7 +51,19 @@ func has_lock(owner: String) -> bool:
 
 
 func is_controllable() -> bool:
-	return _alive and _base_enabled and _locks.is_empty()
+	return _controllable
+
+
+func is_controllable_ignoring(owner: String) -> bool:
+	var other_locks := not _locks.is_empty() and not (_locks.size() == 1 and _locks.has(owner))
+	return _alive and _base_enabled and not other_locks
+
+
+func _update_control() -> void:
+	var enabled := _alive and _base_enabled and _locks.is_empty()
+	if enabled != _controllable:
+		_controllable = enabled
+		control_changed.emit(enabled)
 
 
 ## 鼠标模式由控制状态统一仲裁，避免暂停、自由视角和调试界面互相覆盖。

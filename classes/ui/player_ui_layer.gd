@@ -36,6 +36,7 @@ var _player: Node3D
 var _settings_service: SettingsService
 var _weapon_manager: WeaponManager
 var _medical_treatment_component: MedicalTreatmentComponent
+var _rescue_status_label: Label
 
 
 func initialize(
@@ -81,7 +82,64 @@ func initialize(
 	console_system = _create_ui(CONSOLE_SYSTEM_SCRIPT.new(), "ConsoleSystem") as ConsoleSystem
 	console_system.initialize(_player)
 
+	_create_rescue_hud()
 	_register_radial_wheels()
+
+
+func _process(_delta: float) -> void:
+	if not _rescue_status_label:
+		return
+	var patient := _player as BasePlayer
+	var status := patient.get_rescue_status()
+	if status == BasePlayer.RescueStatus.NONE:
+		_rescue_status_label.hide()
+		return
+
+	var title := tr("Unconscious") if status == BasePlayer.RescueStatus.UNCONSCIOUS else tr("Incapacitated")
+	var detail := _get_rescue_detail(patient.ragdoll_system.get_rescue_stage())
+	_rescue_status_label.text = title if detail.is_empty() else title + "\n" + detail
+	_rescue_status_label.show()
+
+
+func _get_rescue_detail(stage: PlayerRagdollSystem.RescueStage) -> String:
+	match stage:
+		PlayerRagdollSystem.RescueStage.APPROACHING:
+			return tr("A teammate is approaching")
+		PlayerRagdollSystem.RescueStage.TREATING:
+			return tr("A teammate is treating you")
+		PlayerRagdollSystem.RescueStage.DRAGGING:
+			return tr("A teammate is dragging you")
+		PlayerRagdollSystem.RescueStage.INTERRUPTED:
+			return tr("Rescue interrupted")
+		_:
+			return ""
+
+
+func _create_rescue_hud() -> void:
+	var canvas := CanvasLayer.new()
+	canvas.name = "RescueHUD"
+	canvas.layer = 13
+	add_child(canvas)
+	_rescue_status_label = Label.new()
+	_rescue_status_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_rescue_status_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_rescue_status_label.anchor_left = 0.0
+	_rescue_status_label.anchor_right = 1.0
+	_rescue_status_label.anchor_top = 0.84
+	_rescue_status_label.anchor_bottom = 0.84
+	_rescue_status_label.add_theme_font_size_override("font_size", 18)
+	_rescue_status_label.add_theme_color_override("font_shadow_color", Color(0.0, 0.0, 0.0, 0.7))
+	_rescue_status_label.add_theme_constant_override("shadow_offset_y", 1)
+	_rescue_status_label.visible = false
+	canvas.add_child(_rescue_status_label)
+
+
+func is_capturing_input() -> bool:
+	return (settings_menu and settings_menu.is_open()) \
+		or (pause_menu and pause_menu.is_open()) \
+		or (weapon_mod_menu and weapon_mod_menu.is_open()) \
+		or (console_system and console_system.is_open()) \
+		or (radial_menu_service and radial_menu_service.is_open())
 
 
 func _create_ui(ui: Node, node_name: String) -> Node:
@@ -97,6 +155,8 @@ func _enter_tree() -> void:
 
 
 func _exit_tree() -> void:
+	if _rescue_status_label:
+		_rescue_status_label.hide()
 	# A newer local player may already own the service during a scene change.
 	# Only clear the registrations when this layer's player still owns it.
 	if is_instance_valid(radial_menu_service):

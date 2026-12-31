@@ -138,6 +138,11 @@ func set_progress(value: float) -> void:
 	if _phase == Phase.LOADING:
 		progress.value = clampf(value, 0.0, 100.0)
 
+func set_loading_status(message: String) -> void:
+	if _phase == Phase.LOADING:
+		status.text = message
+		_status_elapsed = 0.0
+
 func show_error(message: String) -> void:
 	if _phase == Phase.DEPLOYING:
 		return

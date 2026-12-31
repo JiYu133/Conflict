@@ -22,19 +22,25 @@ func _enter() -> void:
 	var brain := AIBT.brain_of(agent)
 	if not brain:
 		return
-	brain.activity = get_task_name()
+	brain.begin_action(self)
 	brain.stop()
 	if release_weapon:
 		brain.release_weapon()
 	brain.set_stance(crouch_when_holding and brain.get_profile(profile_context).crouch_while_holding)
 
 
-func _tick(_delta: float) -> Status:
+func _tick(delta: float) -> Status:
 	var brain := AIBT.brain_of(agent)
 	if not brain:
 		return FAILURE
 	brain.stop()
 	var look_at: Variant = AIBT.get_position(blackboard, face_var) if face_var != &"" else null
 	if look_at != null and look_at != Vector3.ZERO:
-		brain.face(look_at)
+		brain.face(look_at, delta)
 	return RUNNING
+
+
+func _exit() -> void:
+	var brain := AIBT.brain_of(agent)
+	if brain:
+		brain.end_action(self)

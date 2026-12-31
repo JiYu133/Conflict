@@ -38,12 +38,12 @@ func remove_member(bot: BasePlayer) -> void:
 
 
 func elect_leader() -> BasePlayer:
-	if is_instance_valid(leader) and leader.is_alive:
+	if is_instance_valid(leader) and leader.can_act_physically():
 		return leader
 	var best: BasePlayer
 	var best_distance := INF
 	for bot in members:
-		if not is_instance_valid(bot) or not bot.is_alive:
+		if not is_instance_valid(bot) or not bot.can_act_physically():
 			continue
 		var distance := bot.global_position.distance_to(objective_position)
 		if distance < best_distance:
@@ -77,7 +77,7 @@ func tick(delta: float, now: float, profile: AIProfile) -> void:
 		return
 	var candidates: Array[BasePlayer] = []
 	for bot in alive:
-		if bot == leader:
+		if bot == leader or not bot.can_act_physically():
 			continue
 		if bot.global_position.distance_to(blackboard.enemy_position) <= profile.weapon_distance * 1.25:
 			candidates.append(bot)
@@ -85,7 +85,7 @@ func tick(delta: float, now: float, profile: AIProfile) -> void:
 	for index in range(cover_count):
 		cover_assignments[candidates[index].get_instance_id()] = true
 	for bot in alive:
-		if not cover_assignments.has(bot.get_instance_id()):
+		if bot.can_act_physically() and not cover_assignments.has(bot.get_instance_id()):
 			assault_assignments[bot.get_instance_id()] = true
 
 

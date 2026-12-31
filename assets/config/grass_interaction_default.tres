@@ -1,0 +1,25 @@
+[gd_resource type="Resource" format=3]
+
+[ext_resource type="Script" path="res://classes/map/grass_settings.gd" id="1_settings"]
+
+[resource]
+script = ExtResource("1_settings")
+wind_direction = Vector2(1, -0.5)
+wind_speed_mps = 3.58
+wind_bend_per_mps = 0.095
+wind_noise_scale_m = 6.0
+wind_pattern_speed = 0.065
+player_padding_m = 0.22
+player_pressure = 0.85
+corpse_torso_radius_m = 0.42
+corpse_leg_radius_m = 0.28
+corpse_pressure = 1.0
+body_side_bend = 0.75
+body_height_reduction = 0.85
+muzzle_strength = 0.03
+muzzle_radius_m = 1.8
+muzzle_duration_s = 0.14
+explosion_travel_s = 0.12
+explosion_recovery_s = 0.44
+explosion_side_bend = 1.05
+explosion_height_reduction = 0.7

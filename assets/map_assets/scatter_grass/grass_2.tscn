@@ -1,0 +1,9 @@
+[gd_scene load_steps=3 format=3]
+
+[ext_resource type="PackedScene" path="res://assets/map_assets/scatter_grass/grass_2.glb" id="1_xyqky"]
+[ext_resource type="Material" path="res://assets/map_assets/scatter_grass/interactive_grass_material.tres" id="2_63qe5"]
+
+[node name="grass_2" instance=ExtResource("1_xyqky")]
+
+[node name="Grass" parent="." index="0"]
+surface_material_override/0 = ExtResource("2_63qe5")

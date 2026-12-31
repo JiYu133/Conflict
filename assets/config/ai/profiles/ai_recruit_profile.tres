@@ -1,6 +1,6 @@
-[gd_resource type="Resource" script_class="AIProfile" format=3]
+[gd_resource type="Resource" script_class="AIProfile" format=3 uid="uid://c1ama2ch8gqk8"]
 
-[ext_resource type="Script" path="res://classes/bot/ai_profile.gd" id="1_profile"]
+[ext_resource type="Script" uid="uid://brofe5bbkdvq8" path="res://classes/bot/ai_profile.gd" id="1_profile"]
 
 [resource]
 script = ExtResource("1_profile")
@@ -13,15 +13,17 @@ aggression = 0.25
 move_speed = 2.8
 chase_distance = 18.0
 return_to_objective_distance = 3.0
+crouch_in_combat = true
+crouch_while_holding = true
 weapon_distance = 16.0
 aim_error_degrees = 8.0
-burst_length = 2
-fire_interval = 1.1
-minimum_ammo_ratio = 0.30
+burst_length = 10
+fire_interval = 1.0
+minimum_ammo_ratio = 0.3
 suppression_duration = 2.5
-suppression_count = 1
-search_duration = 3.0
+suppression_count = 2
+search_duration = 10.0
 retreat_casualty_ratio = 0.35
-retreat_ammo_ratio = 0.30
+retreat_ammo_ratio = 0.3
 blackboard_stale_time = 3.0
 broadcast_radius = 32.0

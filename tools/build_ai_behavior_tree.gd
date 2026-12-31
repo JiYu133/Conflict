@@ -1,10 +1,11 @@
 extends SceneTree
 
-## Regenerates the default AI behaviour tree resource from code.
-##   godot --headless --path . -s tools/build_ai_behavior_tree.gd
+## Initializes the default AI behaviour tree resource from code.
+##   godot --headless --path . -s tools/build_ai_behavior_tree.gd --force
 ## Autoload "GlobalLogger" errors from the -s run are expected and harmless.
-## WARNING: overwrites assets/config/ai/trees/ai_default_behavior_tree.tres. Once
-## the tree has been edited in the LimboAI editor, edit it there instead.
+## The .tres is the maintenance entry point after initialization. This script
+## refuses to overwrite it unless --force is supplied, so editor changes are
+## not silently lost. Use --force only to intentionally re-seed the resource.
 
 const TREE_PATH := "res://assets/config/ai/trees/ai_default_behavior_tree.tres"
 const TREE_UID := "uid://bh3ru3mbh5ens"
@@ -12,6 +13,10 @@ const TASKS := "res://classes/bot/limbo/tasks/"
 
 
 func _init() -> void:
+	if FileAccess.file_exists(TREE_PATH) and not OS.get_cmdline_args().has("--force"):
+		print("build_ai_behavior_tree: skipped existing resource (pass --force to re-seed)")
+		quit(0)
+
 	var tree := BehaviorTree.new()
 	tree.description = "Default AIPlayer behaviour: sense, then the highest-priority branch whose conditions hold."
 	tree.root_task = _build_root()
@@ -28,12 +33,15 @@ func _build_root() -> BTTask:
 		_composite(BTDynamicSelector.new(), "Decide (top = highest priority)", [
 			_branch("Incapacitated", [_flag("is_incapacitated")],
 				_task("hold_position", {crouch_when_holding = false})),
+			_task("rescue_casualty"),
 			_branch("Retreat", [_flag("retreat_order")],
 				_composite(BTDynamicSelector.new(), "Hold at extraction or fall back", [
 					_branch("Hold extraction", [_flag("at_extraction")],
 						_task("hold_position", {face_var = &"last_known_enemy_position", profile_context = &"retreat"})),
-					_task("move_to", {destination_var = &"rally_position", profile_context = &"retreat", run = true, sprint = true, release_weapon = true}),
+					_task("move_to", {destination_var = &"rally_position", profile_context = &"retreat", sprint = true, release_weapon = true}),
 				])),
+			_branch("Fall back after hit", [_flag("fall_back_after_hit")],
+				_task("move_to", {destination_var = &"hit_fallback_position", profile_context = &"retreat", sprint = true, release_weapon = true})),
 			_branch("Clear malfunction", [_flag("weapon_malfunction")], _task("clear_malfunction")),
 			_branch("Reload", [_flag("needs_reload")], _task("reload_weapon")),
 			_branch("Ordered move (ignores enemies)", [_flag("command_ignores_enemies")], _task("follow_squad_command")),
@@ -48,7 +56,7 @@ func _build_root() -> BTTask:
 				_task("move_to", {destination_var = &"target_position", profile_context = &"combat"})),
 			_branch("Search", [_flag("has_enemy_memory")], _task("search_last_known")),
 			_branch("Move to objective", [_flag("at_objective", false)],
-				_task("move_to", {destination_var = &"objective_position", run = true})),
+				_task("move_to", {destination_var = &"objective_position"})),
 			_task("patrol_area"),
 		]),
 	])

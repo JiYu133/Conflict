@@ -23,16 +23,16 @@
 
 ## 功能概述
 
-医疗系统不使用传统 HP 条。命中首先形成伤口，再由伤道决定是否伤及器官、骨骼或大血管。外部出血和内部出血持续消耗血量；心脏或脑被摧毁、头/躯干伤情超过阈值，或血量低于致死阈值均会触发死亡并进入布娃娃系统。
+命中首先形成伤口，再由伤道决定是否伤及器官、骨骼或大血管。出血消耗循环血量，心脏损伤降低泵血能力，肺部损伤降低呼吸效率。灌注和氧合下降时，玩家与 AI 都可能在清醒时失去行动能力，随后昏迷。
 
 P2 已实现：
 
 - 以胶囊体近似的内部解剖结构。
 - 由入射点、方向和动能构造的局部伤道。
 - 直接贯穿、临时空腔波及与无伤道盲判。
-- 器官累计损伤、关键器官致死、肺部呼吸惩罚。
+- 器官累计损伤、灾难性脑损伤、心肺功能受损。
 - 骨折记录和大血管专属动脉出血。
-- 内部出血参与生理 tick、HUD 和预计死亡时间。
+- 内部出血参与生理 tick、HUD 和血量阈值估算。
 - `H` 键调试显示部位 hitbox 与内部结构。
 
 P3/P4 已实现：
@@ -162,7 +162,8 @@ HitResolver.resolve(
 | `severed_bleed` | `MAJOR_VESSEL` | 血管破裂后的出血等级 |
 | `bleed_is_internal` | `MAJOR_VESSEL` | 出血记入内部还是外部 |
 | `destroy_damage_threshold` | `ORGAN` | 累计损伤达到该值进入 `DESTROYED` |
-| `lethal_when_destroyed` | `ORGAN` | 摧毁后是否直接致死 |
+| `catastrophic_brain_injury` | `ORGAN` | 已确认的单次直接贯穿达到摧毁阈值时即死 |
+| `cardiac_output_penalty` | `ORGAN` | 达到摧毁阈值时损失的泵血能力比例 |
 | `internal_bleed_damaged` | `ORGAN` | `DAMAGED` 状态的内出血等级 |
 | `internal_bleed_destroyed` | `ORGAN` | `DESTROYED` 状态的内出血等级 |
 | `breathing_penalty` | `ORGAN` | 每次有效损伤从呼吸效率扣除的比例 |
@@ -267,7 +268,9 @@ channel_length = clamp(
 | `bleeding_changed` | `total_rate_ml_per_sec: float` | 新伤口处理完成后；当前参数仅为外部出血总量 |
 | `blood_changed` | `pct: float` | 生理 tick 扣血或调试设置血量后 |
 | `state_changed` | `new_state: HealthState` | 整体生理状态变化时 |
-| `went_unconscious` | — | 首次进入 `UNCONSCIOUS`；当前阶段未主动进入 |
+| `went_unconscious` | — | 存活角色失去意识时 |
+| `consciousness_state_changed` | `conscious: bool` | 清醒状态变化时 |
+| `functional_incapacitation_changed` | `incapacitated: bool` | 存活角色的行动能力状态变化时 |
 | `medically_died` | `death_type, direction` | 医疗死亡触发时 |
 | `organ_damaged` | `part, structure_id, new_state` | 每次器官受到有效损伤后 |
 | `bone_fractured` | `part, structure_id` | 某骨骼首次骨折时 |
@@ -282,32 +285,30 @@ channel_length = clamp(
 | `get_blood_pct()` | `float` | 当前血量百分比 |
 | `get_part_health(part)` | `float` | 按伤口累计严重度估算部位健康度 |
 | `get_state()` | `HealthState` | 当前整体状态 |
+| `is_conscious()` | `bool` | 角色是否清醒 |
+| `is_functionally_incapacitated()` | `bool` | 存活角色是否无法行动，包括昏迷 |
+| `get_death_cause()` | `DeathCause` | 生理死因或外部死亡，存活时为 `NONE` |
 | `set_hitboxes_visible(visible)` | `void` | 同时切换部位碰撞体和内部结构可视化 |
 | `get_hitbox_rids()` | `Array[RID]` | 返回全部部位 `Area3D` RID，供射线排除 |
 | `get_collision_envelope()` | `AABB` | 合并当前全部 BodyHitbox，返回玩家局部空间的纯数据 3D 包络；不暴露 hitbox 节点 |
 | `get_movement_speed_multiplier()` | `float` | 后续阶段接口，当前 `1.0` |
 | `get_aim_stability_multiplier()` | `float` | 后续阶段接口，当前 `1.0` |
-| `can_sprint()` | `bool` | 后续阶段接口，当前 `true` |
+| `can_sprint()` | `bool` | 血量过低、腿部骨折或腿部动脉正在出血时禁止冲刺；同时检查[体力限制](StaminaSystem.md) |
 
 ### 结构损伤
 
 - **软组织：** severity 达 `capillary_severity_threshold` 产生毛细出血，达 `venous_severity_threshold` 产生静脉出血。软组织不会自行产生动脉出血。
 - **大血管：** 将当前伤口对应的外部或内部出血等级升级至 `severed_bleed`，不会降低已有等级。
 - **器官：** `severity × damage_factor` 累加到 `BodyRegion.organ_damage`。大于 0 为 `DAMAGED`，达到结构阈值为 `DESTROYED`；相应内部出血等级写入当前伤口。
-- **肺部：** 每次有效损伤执行 `breathing_effectiveness -= breathing_penalty × damage_factor`，结果限制在 `0–1`。
+- **肺部。** 累计肺损伤和未封闭的穿透性胸部伤口降低呼吸效率。氧合随呼吸效率逐步变化。
 - **骨骼：** 同一结构只记录一次骨折；首次骨折令当前伤口 `pain_contribution += 0.3`。
-- **关键器官：** `lethal_when_destroyed = true` 的器官被摧毁后设置致死标志；默认模板中为心脏和脑。
+- **心脏。** 累计心脏损伤降低心输出，灌注为当前血量比例与心输出的乘积。
 
-### 死亡判定优先级
+### 失能、死亡与恢复
 
-1. 关键器官被摧毁。
-2. 头部或躯干存在超过单发致死阈值的伤口。
-3. 头部或躯干累计 severity 超过累计致死阈值。
-4. 血量低于 `fatal_blood_threshold_pct`。
-5. 血量低于 `critical_blood_threshold_pct` → `CRITICAL`。
-6. 任意部位有伤口 → `INJURED`；否则 `HEALTHY`。
+已确认的直接伤道造成灾难性脑损伤时立即死亡。空腔波及、推测方向和盲判仍可形成伤情。生理性死亡需要失血、循环或呼吸指标连续达到致死条件。存活期间，行动与意识各有独立的下降和恢复阈值。胸封改善呼吸效率，止血保留剩余血量。意识和行动能力在相关指标达到恢复阈值后陆续恢复。
 
-复活会重新初始化 `VitalsModel`、清除关键器官致死标志并重建 hitbox。`debug_clear_wounds()` 还会清空器官损伤、骨折、所有伤口并将呼吸效率恢复为 `1.0`。
+复活与遭遇战重新出生会初始化 `VitalsModel`、重置死因和衰竭计时并重建 hitbox。`debug_clear_wounds()` 清空器官损伤、骨折和伤口，保留当前血量。
 
 ---
 
@@ -337,7 +338,7 @@ channel_length = clamp(
 
 初始化时创建 10 个 `BodyRegion`，重置血量和 `breathing_effectiveness = 1.0`。`total_bleed_rate()` 聚合全身外部出血；`total_internal_bleed_rate()` 聚合全身内部出血。两者共同参与生理 tick。
 
-`oxygenation`、`consciousness_level`、`perfusion`、`stress_level` 和 `adrenaline_level` 由 P3 生理 tick 持续更新；意识恢复必须满足灌注与氧合阈值并调用显式恢复接口。
+`cardiac_output`、`oxygenation`、`consciousness_level`、`perfusion`、`stress_level` 和 `adrenaline_level` 由生理 tick 持续更新。
 
 ### Wound
 
@@ -360,7 +361,7 @@ channel_length = clamp(
 
 **文件路径：** `classes/player/medical/health_config.gd`
 
-**资源文件：** `assets/config/player/health_config_default.tres`
+默认配置资源位于 `assets/config/medic/health_config_default.tres`。
 
 | 参数 | 默认值 | 说明 |
 |------|--------|------|
@@ -370,11 +371,10 @@ channel_length = clamp(
 | `capillary_severity_threshold` | `0.1` | 软组织毛细出血阈值 |
 | `blood_volume_ml` | `5000.0` | 初始/最大血量 |
 | `critical_blood_threshold_pct` | `0.6` | 进入 `CRITICAL` 的血量比例 |
-| `fatal_blood_threshold_pct` | `0.3` | 失血死亡阈值 |
-| `head_lethal_severity` | `0.7` | 头部单发致死阈值 |
-| `torso_lethal_severity` | `0.85` | 躯干单发致死阈值 |
-| `head_cumulative_lethal` | `1.2` | 头部累计致死阈值 |
-| `torso_cumulative_lethal` | `2.5` | 躯干累计致死阈值 |
+| `fatal_blood_threshold_pct` | `0.3` | 失血衰竭的血量比例，默认资源覆盖为 `0.15` |
+| `fatal_physiology_duration` | `6.0` | 连续生理衰竭至死亡的秒数 |
+| `incapacitation_perfusion_threshold` / `incapacitation_oxygenation_threshold` | `0.55` / `0.48` | 失去行动能力的阈值 |
+| `function_recovery_min_perfusion` / `function_recovery_min_oxygenation` | `0.62` / `0.55` | 恢复行动能力所需的最低指标 |
 | `ke_per_severity_unit` | `1200.0` | `severity = KE / 此值` |
 | `immediate_blood_loss_per_severity` | `150.0` | 每 severity 的即时失血量，单位 ml |
 | `tick_interval` | `0.2` | 生理 tick 间隔，单位 s |
@@ -433,7 +433,7 @@ channel_length = clamp(
 HUD 每 `0.1 s` 更新一次，新增：
 
 - 外部与内部出血速率分行显示。
-- 预计死亡时间使用两类出血的总和计算。
+- 使用两类出血的总和估算血量何时达到致死阈值。
 - 显示 `breathing_effectiveness`。
 - 每个伤口标记内部出血等级。
 - 按部位列出器官累计损伤和骨折 ID。

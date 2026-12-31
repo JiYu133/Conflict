@@ -188,6 +188,8 @@ func apply_recoil_impulse(
 func apply_impact(info: DamageInfo) -> void:
 	if info == null:
 		return
+	# Each hit replaces the cached impulse, including hits without usable momentum.
+	clear_pending_impulse()
 	var direction := info.direction
 	if not direction.is_finite() or direction.length_squared() <= 0.000001:
 		return

@@ -1,0 +1,16 @@
+[gd_resource type="Terrain3DMeshAsset" format=3]
+
+[ext_resource type="PackedScene" path="res://assets/map_assets/scatter_grass/grass_2.tscn" id="1_grass"]
+[ext_resource type="Material" path="res://assets/map_assets/scatter_grass/interactive_grass_material.tres" id="2_material"]
+
+[resource]
+scene_file = ExtResource("1_grass")
+name = "Interactive Grass"
+id = 1
+density = 10.0
+cast_shadows = 0
+material_override = ExtResource("2_material")
+last_lod = 0
+last_shadow_lod = 0
+lod0_range = 42.0
+fade_margin = 4.0

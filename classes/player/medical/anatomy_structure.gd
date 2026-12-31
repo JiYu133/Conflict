@@ -53,8 +53,10 @@ extends Resource
 @export_group("器官参数 / Organ（type = ORGAN 时生效）")
 ## 累积器官损伤达到该值 → DESTROYED（0–该值之间为 DAMAGED）
 @export var destroy_damage_threshold: float = 1.0
-## 器官被摧毁时是否直接致死（心/脑 = true）
-@export var lethal_when_destroyed: bool = false
+## A single confirmed direct injury at the destruction threshold causes immediate brain death.
+@export var catastrophic_brain_injury: bool = false
+## Fraction of cardiac output lost at the destruction threshold.
+@export_range(0.0, 1.0) var cardiac_output_penalty: float = 0.0
 ## 器官 DAMAGED 状态产生的内出血等级
 @export var internal_bleed_damaged: MedicalEnums.BleedRate = MedicalEnums.BleedRate.VENOUS
 ## 器官 DESTROYED 状态产生的内出血等级

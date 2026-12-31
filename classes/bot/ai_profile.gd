@@ -31,8 +31,6 @@ extends Resource
 @export var replan_interval: float = 0.35
 ## 局部射线避障和导航邻居检测距离。
 @export var local_avoidance_distance: float = 1.5
-## 前往任务点和推进时是否向玩家移动系统提交跑步输入。
-@export var run_to_objective: bool = true
 ## 撤退时是否向玩家移动系统提交冲刺输入；仍受耐力和姿态限制。
 @export var sprint_when_retreating: bool = true
 ## 进入交战和压制状态时是否使用玩家姿态系统蹲下。

@@ -33,6 +33,8 @@ signal bleeding_changed(total_rate_ml_per_sec: float)
 signal blood_changed(pct: float)
 signal state_changed(new_state: MedicalEnums.HealthState)
 signal went_unconscious
+signal consciousness_state_changed(conscious: bool)
+signal functional_incapacitation_changed(incapacitated: bool)
 signal medically_died(death_type: PlayerRagdollSystem.DeathType, direction: Vector3)
 signal pain_changed(level: float)
 signal treatment_started(target: BasePlayer, treatment: int)
@@ -56,15 +58,15 @@ var physical_damage_enabled: bool = true
 var _player: BasePlayer = null
 var _config: HealthConfig = null
 var _tick_timer: float = 0.0
-var _is_dead: bool = false
+var _death_cause: MedicalEnums.DeathCause = MedicalEnums.DeathCause.NONE
+var _is_dead: bool:
+	get: return _death_cause != MedicalEnums.DeathCause.NONE
+var _conscious := true
+var _incapacitated := false
+var _critical_failure_time := -1.0
 var _hitboxes: Array[BodyHitbox] = []  # 存活时的命中检测区域
-var _last_hit_direction: Vector3 = Vector3.ZERO  # 最后一次受击方向，供失血死亡时选择死亡动画
-var _last_hit_energy_j: float = 0.0  # 最后一次命中携带的动能/冲击能量
-var _last_hit_mass_kg: float = 0.0  # 最后一次命中的等效质量，用于由能量反推动量
-var _last_hit_damage_type: MedicalEnums.DamageType = MedicalEnums.DamageType.BULLET
 var _anatomy: AnatomyConfig = null  # P2 解剖模型
 var _rng := RandomNumberGenerator.new()  # 解剖损伤概率判定
-var _lethal_organ_destroyed: bool = false  # 心/脑等关键器官被摧毁 → 直接死亡
 var _morphine_time_remaining: float = 0.0
 
 # 初始化 ────────────────────────────────────────────────────
@@ -86,12 +88,14 @@ func initialize(player: BasePlayer, config: HealthConfig) -> void:
 
 	# 死亡时销毁 hitbox（命中检测交给布娃娃 PhysicalBone3D）；复活时重建并重置生理状态
 	_player.died.connect(_on_player_died)
-	_player.revived.connect(_on_player_revived)
+	_player.revived.connect(reset_for_spawn)
+	if not _player.is_alive:
+		_on_player_died()
 
 # 生命周期 ──────────────────────────────────────────────────
 
 func _physics_process(delta: float) -> void:
-	if _is_dead:
+	if _is_dead or not vitals:
 		return
 	if _morphine_time_remaining > 0.0:
 		var was_active := _morphine_time_remaining > 0.0
@@ -99,35 +103,25 @@ func _physics_process(delta: float) -> void:
 		if was_active and is_zero_approx(_morphine_time_remaining):
 			pain_changed.emit(get_effective_pain_level())
 	_tick_timer += delta
-	if _tick_timer >= _config.tick_interval:
-		_tick_timer = 0.0
-		_run_physiology_tick(_config.tick_interval)
+	var interval := maxf(_config.tick_interval, 0.05)
+	while _tick_timer >= interval and not _is_dead:
+		_tick_timer -= interval
+		_run_physiology_tick(interval)
 
 # 公开 API ──────────────────────────────────────────────────
 
 ## 唯一伤害入口。所有伤害均需通过此函数流入。
 func apply_damage(info: DamageInfo) -> void:
-	if _is_dead:
+	if _is_dead or not info:
 		return
-	if info.direction != Vector3.ZERO:
-		# 缓存受击方向：之后失血死亡时仍能按最后中弹方向选择死亡动画，而非 GENERIC
-		_last_hit_direction = info.direction
-	if info.amount > 0.0:
-		# 这里只保存通用伤害数据，不依赖武器或布娃娃系统。
-		# amount 在 Combat 管线中是焦耳；非弹道伤害若未提供质量，后续使用配置的等效质量。
-		_last_hit_energy_j = info.amount
-		_last_hit_mass_kg = maxf(info.impact_mass_kg, 0.0)
-		_last_hit_damage_type = info.type
-	else:
-		# 没有瞬时能量的脚本/状态伤害不能复用上一发弹药的动量。
-		_last_hit_energy_j = 0.0
-		_last_hit_mass_kg = 0.0
-		_last_hit_damage_type = info.type
-	if physical_damage_enabled:
-		_apply_structural_damage(info)
+	if not physical_damage_enabled or not is_finite(info.amount) or info.amount <= 0.0:
+		damage_taken.emit(info)
+		return
+	var catastrophic_brain := _apply_structural_damage(info)
 	damage_taken.emit(info)
-	if physical_damage_enabled:
-		_evaluate_state(info.direction, true)
+	_update_perfusion(0.0)
+	_recompute_respiration(0.0)
+	_evaluate_state(0.0, info, catastrophic_brain)
 
 ## Toggle medical damage without disabling hit feedback (screen, impact, audio, etc.).
 func set_physical_damage_enabled(enabled: bool) -> void:
@@ -184,7 +178,7 @@ func apply_treatment(t: MedicalEnums.TreatmentType, part: MedicalEnums.BodyPartI
 		vitals.recompute_pain()
 		bleeding_changed.emit(vitals.total_bleed_rate())
 		pain_changed.emit(get_effective_pain_level())
-		_evaluate_state(Vector3.ZERO, false)
+		_evaluate_state(0.0)
 	return treated
 
 func get_first_treatable_part(t: MedicalEnums.TreatmentType) -> int:
@@ -251,6 +245,16 @@ func get_part_health(part: MedicalEnums.BodyPartId) -> float:
 func get_state() -> MedicalEnums.HealthState:
 	return current_state
 
+func is_conscious() -> bool:
+	return _conscious
+
+## True while alive and unable to act, including while unconscious.
+func is_functionally_incapacitated() -> bool:
+	return _incapacitated
+
+func get_death_cause() -> MedicalEnums.DeathCause:
+	return _death_cause
+
 func notify_treatment_started(target: BasePlayer, treatment: int) -> void:
 	treatment_started.emit(target, treatment)
 
@@ -268,37 +272,41 @@ func get_effective_pain_level() -> float:
 		pain *= 1.0 - _config.morphine_pain_reduction
 	return clampf(pain - vitals.adrenaline_level * _config.adrenaline_pain_tolerance, 0.0, 1.0)
 
+
+## Normalized physiological and acute stress inputs for the aiming pose.
+func get_aim_tremor_factors() -> Vector2:
+	if not vitals or _is_dead or _incapacitated:
+		return Vector2.ZERO
+	var pain := smoothstep(0.5, 0.9, get_effective_pain_level())
+	var poor_perfusion := 1.0 - smoothstep(0.48, 0.77, vitals.perfusion)
+	var low_oxygen := 1.0 - smoothstep(0.48, 0.8, vitals.oxygenation)
+	return Vector2(maxf(pain, maxf(poor_perfusion, low_oxygen)),
+		maxf(vitals.stress_level, vitals.adrenaline_level))
+
 func revive_from_unconscious() -> bool:
-	if _is_dead or current_state != MedicalEnums.HealthState.UNCONSCIOUS or not vitals:
+	if _is_dead or _conscious or not vitals:
 		return false
-	if vitals.perfusion < _config.revive_min_perfusion or vitals.oxygenation < _config.revive_min_oxygenation:
-		return false
-	current_state = MedicalEnums.HealthState.CRITICAL if vitals.get_blood_pct() <= _config.critical_blood_threshold_pct else MedicalEnums.HealthState.INJURED
-	vitals.consciousness_level = maxf(vitals.consciousness_level, _config.revive_min_oxygenation)
-	_player.regain_consciousness()
-	state_changed.emit(current_state)
-	consciousness_changed.emit(vitals.consciousness_level)
-	return true
+	_evaluate_state(0.0)
+	return _conscious
 
 ## 为新一局出生重置医疗状态。不是救助或治疗 API。
 func reset_for_spawn() -> void:
-	if not vitals:
+	if not vitals or not _player.is_alive:
 		return
 	vitals.initialize(_config)
-	_last_hit_direction = Vector3.ZERO
-	_last_hit_energy_j = 0.0
-	_last_hit_mass_kg = 0.0
-	_last_hit_damage_type = MedicalEnums.DamageType.BULLET
-	_lethal_organ_destroyed = false
 	_morphine_time_remaining = 0.0
-	_is_dead = false
 	_tick_timer = 0.0
-	current_state = MedicalEnums.HealthState.HEALTHY
-	state_changed.emit(current_state)
+	_critical_failure_time = -1.0
+	_death_cause = MedicalEnums.DeathCause.NONE
+	_set_patient_state(true, false, MedicalEnums.HealthState.HEALTHY)
+	_player.reset_medical_presentation()
+	_create_hitboxes()
 	blood_changed.emit(vitals.get_blood_pct())
 	bleeding_changed.emit(0.0)
 	pain_changed.emit(0.0)
-	_create_hitboxes()
+	consciousness_changed.emit(1.0)
+	respiration_changed.emit(1.0, 1.0)
+	stress_changed.emit(0.0, 0.0)
 
 ## 切换碰撞体可视化（调试用）
 func set_hitboxes_visible(visible: bool) -> void:
@@ -560,11 +568,11 @@ func _limb_bleed_multiplier(region: BodyRegion, arterial_mult: float, venous_mul
 
 ## 将 DamageInfo 转化为 Wound 并写入对应 BodyRegion。
 ## 同时触发立即失血（液压冲击近似）并发出 bleeding_changed 信号。
-func _apply_structural_damage(info: DamageInfo) -> void:
+func _apply_structural_damage(info: DamageInfo) -> bool:
 	var region := vitals.get_region(info.body_part)
 	if not region:
 		_logger.warn("HealthSystem", "Unknown body part: %d" % info.body_part)
-		return
+		return false
 
 	# 动能 → 伤口严重度（无 HP 概念）
 	# severity = KE / ke_per_severity_unit
@@ -572,10 +580,10 @@ func _apply_structural_damage(info: DamageInfo) -> void:
 	var severity: float = info.amount / _config.ke_per_severity_unit
 
 	# 创建伤口（软组织出血分类；动脉出血由下方解剖判定升级）
-	var wound := _build_wound(info, severity, region)
+	var wound := _build_wound(info, severity)
 
 	# P2：解剖判定——伤道是否伤及器官/骨骼/大血管
-	_resolve_anatomy(info, wound, severity, region)
+	var catastrophic_brain := _resolve_anatomy(info, wound, severity, region)
 
 	region.add_wound(wound)
 	wound_added.emit(wound)
@@ -583,16 +591,21 @@ func _apply_structural_damage(info: DamageInfo) -> void:
 	# 立即失血（液压冲击效应近似）
 	var immediate_loss: float = severity * _config.immediate_blood_loss_per_severity
 	vitals.blood_volume_ml = maxf(0.0, vitals.blood_volume_ml - immediate_loss)
+	if immediate_loss > 0.0:
+		blood_changed.emit(vitals.get_blood_pct())
 
 	bleeding_changed.emit(vitals.total_bleed_rate())
+	return catastrophic_brain
 
 
 ## P2：沿伤道求解内部结构损伤，并将结果写回伤口/部位状态。
 ## 有伤道信息（存活时命中 hitbox）→ 几何相交判定；
 ## 无伤道信息（爆炸/调试注入）→ 按截面占比盲判。
-func _resolve_anatomy(info: DamageInfo, wound: Wound, severity: float, region: BodyRegion) -> void:
+## 盲判、推测入射方向以及空腔波及只产生累积损伤。
+func _resolve_anatomy(info: DamageInfo, wound: Wound, severity: float, region: BodyRegion) -> bool:
 	var hits: Array
-	if info.has_wound_channel():
+	var has_channel := info.has_wound_channel()
+	if has_channel:
 		hits = AnatomySolver.solve_channel(
 			info.local_entry, info.local_direction, info.amount,
 			_anatomy.get_structures_for_bone(info.anchor_bone), _anatomy, _rng
@@ -602,16 +615,26 @@ func _resolve_anatomy(info: DamageInfo, wound: Wound, severity: float, region: B
 			info.amount, _anatomy.get_structures_for_part(info.body_part), _rng
 		)
 
+	var catastrophic_brain := false
 	for h in hits:
 		var hit := h as AnatomySolver.StructureHit
 		var s := hit.structure
+		if s.body_part != info.body_part:
+			continue
 		match s.type:
 			MedicalEnums.StructureType.MAJOR_VESSEL:
 				_apply_vessel_damage(s, wound)
 			MedicalEnums.StructureType.ORGAN:
-				_apply_organ_damage(s, wound, severity * hit.damage_factor, region)
+				var damage := severity * hit.damage_factor
+				_apply_organ_damage(s, wound, damage, region)
+				if s.breathing_penalty > 0.0 and has_channel and wound.type == MedicalEnums.WoundType.PENETRATING:
+					wound.is_open_chest_wound = true
+				if s.catastrophic_brain_injury and has_channel and hit.direct \
+						and not info.wound_direction_inferred and damage >= s.destroy_damage_threshold:
+					catastrophic_brain = true
 			MedicalEnums.StructureType.BONE:
 				_apply_bone_fracture(s, wound, region)
+	return catastrophic_brain
 
 
 ## 大血管破裂：按血管定义升级伤口的外部/内部出血等级
@@ -628,8 +651,7 @@ func _apply_vessel_damage(s: AnatomyStructure, wound: Wound) -> void:
 	])
 
 
-## 器官损伤：累积伤情、状态迁移（INTACT→DAMAGED→DESTROYED）、
-## 内出血、呼吸惩罚；关键器官被摧毁直接致死
+## 器官损伤：累积损伤及相应的内出血。
 func _apply_organ_damage(s: AnatomyStructure, wound: Wound, damage: float, region: BodyRegion) -> void:
 	var total: float = region.add_organ_damage(s.structure_id, damage)
 	var new_state := MedicalEnums.OrganState.DESTROYED if total >= s.destroy_damage_threshold \
@@ -638,12 +660,6 @@ func _apply_organ_damage(s: AnatomyStructure, wound: Wound, damage: float, regio
 	var bleed: MedicalEnums.BleedRate = s.internal_bleed_destroyed \
 		if new_state == MedicalEnums.OrganState.DESTROYED else s.internal_bleed_damaged
 	wound.internal_bleed_rate = maxi(wound.internal_bleed_rate, bleed) as MedicalEnums.BleedRate
-
-	if s.breathing_penalty > 0.0:
-		wound.is_open_chest_wound = true
-
-	if new_state == MedicalEnums.OrganState.DESTROYED and s.lethal_when_destroyed:
-		_lethal_organ_destroyed = true
 
 	organ_damaged.emit(s.body_part, s.structure_id, new_state)
 	_logger.info("HealthSystem", "Organ %s: damage %.2f (total %.2f) → %s" % [
@@ -663,7 +679,7 @@ func _apply_bone_fracture(s: AnatomyStructure, wound: Wound, region: BodyRegion)
 ## 根据 DamageInfo 和 severity 构建 Wound 实例。
 ## WoundType 由伤害类型决定：BULLET→PENETRATING，EXPLOSION→BLAST_TRAUMA，其余→BLUNT_TRAUMA。
 ## [返回] 已填充好所有字段的 Wound（尚未加入 region，由调用方负责）。
-func _build_wound(info: DamageInfo, severity: float, region: BodyRegion) -> Wound:
+func _build_wound(info: DamageInfo, severity: float) -> Wound:
 	var w := Wound.new()
 	w.wound_id = vitals.allocate_wound_id()
 	w.body_part = info.body_part
@@ -677,9 +693,13 @@ func _build_wound(info: DamageInfo, severity: float, region: BodyRegion) -> Woun
 			var bone_world_transform := skeleton.global_transform * skeleton.get_bone_global_pose(bone_index)
 			w.bone_local_position = bone_world_transform.affine_inverse() * w.hit_position
 			w.has_bone_local_position = true
-	w.type = MedicalEnums.WoundType.PENETRATING if info.type == MedicalEnums.DamageType.BULLET else MedicalEnums.WoundType.BLUNT_TRAUMA
-	if info.type == MedicalEnums.DamageType.EXPLOSION:
-		w.type = MedicalEnums.WoundType.BLAST_TRAUMA
+	match info.type:
+		MedicalEnums.DamageType.BULLET, MedicalEnums.DamageType.FRAGMENT:
+			w.type = MedicalEnums.WoundType.PENETRATING
+		MedicalEnums.DamageType.EXPLOSION:
+			w.type = MedicalEnums.WoundType.BLAST_TRAUMA
+		_:
+			w.type = MedicalEnums.WoundType.BLUNT_TRAUMA
 
 	w.severity = severity
 	w.bleed_rate = _classify_soft_tissue_bleed(severity)
@@ -711,40 +731,52 @@ func _run_physiology_tick(dt: float) -> void:
 	if total > 0.0:
 		vitals.blood_volume_ml = maxf(0.0, vitals.blood_volume_ml - total * dt)
 		blood_changed.emit(vitals.get_blood_pct())
-	vitals.perfusion = vitals.get_blood_pct()
+	_update_perfusion(dt)
 	_update_stress(dt, total)
 	_recompute_respiration(dt)
-	var target_consciousness := clampf(minf(vitals.perfusion, vitals.oxygenation) + vitals.adrenaline_level * _config.adrenaline_consciousness_bonus, 0.0, 1.0)
-	var old_consciousness := vitals.consciousness_level
-	vitals.consciousness_level = move_toward(vitals.consciousness_level, target_consciousness, dt * 2.0)
-	if absf(vitals.consciousness_level - old_consciousness) > 0.001:
-		consciousness_changed.emit(vitals.consciousness_level)
 	respiration_changed.emit(vitals.breathing_effectiveness, vitals.oxygenation)
 
 	# 疼痛等级：每 tick 由伤口 pain_contribution 汇总
 	vitals.recompute_pain()
 	pain_changed.emit(get_effective_pain_level())
 
-	# 使用缓存的最后受击方向：失血死亡也能选择方向正确的死亡动画
-	# 失血/生理状态导致的死亡没有新的瞬时碰撞，不重复使用旧子弹的动能。
-	_evaluate_state(_last_hit_direction, false)
+	_evaluate_state(dt)
+	if not _is_dead:
+		var target_consciousness := 0.0
+		if _conscious:
+			target_consciousness = clampf(minf(vitals.perfusion, vitals.oxygenation) \
+				+ vitals.adrenaline_level * _config.adrenaline_consciousness_bonus, 0.0, 1.0)
+		_set_consciousness_level(move_toward(vitals.consciousness_level, target_consciousness, dt * 2.0))
 
 # 私有 — 状态评估与死亡桥 ──────────────────────────────────
 
+func _update_perfusion(dt: float) -> void:
+	if dt > 0.0:
+		var cardiac_penalty := 0.0
+		for structure in _anatomy.structures:
+			if structure.type == MedicalEnums.StructureType.ORGAN and structure.cardiac_output_penalty > 0.0:
+				var region := vitals.get_region(structure.body_part)
+				var damage := region.get_organ_damage(structure.structure_id)
+				var destruction := clampf(damage / maxf(structure.destroy_damage_threshold, 0.001), 0.0, 1.0)
+				cardiac_penalty += destruction * structure.cardiac_output_penalty
+		var target_output := clampf(1.0 - cardiac_penalty, 0.0, 1.0)
+		vitals.cardiac_output = move_toward(vitals.cardiac_output, target_output, _config.cardiac_output_change_rate * dt)
+	vitals.perfusion = vitals.get_blood_pct() * vitals.cardiac_output
+
 func _recompute_respiration(dt: float) -> void:
 	var lung_penalty := 0.0
-	for part_id: int in vitals.regions:
-		var region := vitals.regions[part_id] as BodyRegion
-		for structure in _anatomy.get_structures_for_part(part_id as MedicalEnums.BodyPartId):
-			var s := structure as AnatomyStructure
-			if s.breathing_penalty > 0.0:
-				lung_penalty += minf(1.0, region.get_organ_damage(s.structure_id)) * s.breathing_penalty
-		for wound in region.wounds:
-			if wound.is_open_chest_wound and not wound.is_chest_sealed:
-				lung_penalty += _config.open_chest_wound_penalty
+	for structure in _anatomy.structures:
+		if structure.type == MedicalEnums.StructureType.ORGAN and structure.breathing_penalty > 0.0:
+			var region := vitals.get_region(structure.body_part)
+			var damage := region.get_organ_damage(structure.structure_id)
+			lung_penalty += minf(1.0, damage) * structure.breathing_penalty
+	for wound in vitals.get_region(MedicalEnums.BodyPartId.TORSO).wounds:
+		if wound.is_open_chest_wound and not wound.is_chest_sealed:
+			lung_penalty += _config.open_chest_wound_penalty
 	var target := clampf(1.0 - lung_penalty - vitals.adrenaline_level * _config.adrenaline_respiratory_load, 0.0, 1.0)
 	vitals.breathing_effectiveness = target
-	vitals.oxygenation = move_toward(vitals.oxygenation, target, _config.oxygenation_recovery_rate * dt)
+	var oxygenation_rate := _config.oxygenation_decline_rate if target < vitals.oxygenation else _config.oxygenation_recovery_rate
+	vitals.oxygenation = move_toward(vitals.oxygenation, target, oxygenation_rate * dt)
 
 func _update_stress(dt: float, total_bleed_rate: float) -> void:
 	if not _config.stress_enabled:
@@ -775,149 +807,122 @@ func is_respiratory_arrest() -> bool:
 func is_circulatory_arrest() -> bool:
 	return vitals != null and vitals.perfusion <= _config.circulatory_arrest_threshold
 
-func _evaluate_state(last_hit_direction: Vector3, include_impact_data: bool = true) -> void:
+func _evaluate_state(dt: float, impact: DamageInfo = null, catastrophic_brain: bool = false) -> void:
 	if _is_dead:
 		return
+	if catastrophic_brain:
+		_trigger_death(MedicalEnums.DeathCause.CATASTROPHIC_BRAIN_INJURY, impact)
+		return
 
-	var new_state := _compute_state()
-	var state_was_changed := new_state != current_state
-	if new_state != current_state:
-		current_state = new_state
-		state_changed.emit(current_state)
+	var failure := _get_failing_physiology()
+	if failure == MedicalEnums.DeathCause.NONE:
+		_critical_failure_time = -1.0
+	else:
+		_critical_failure_time = 0.0 if _critical_failure_time < 0.0 else _critical_failure_time + dt
+		if _critical_failure_time >= _config.fatal_physiology_duration:
+			_trigger_death(failure)
+			return
 
-	match current_state:
-		MedicalEnums.HealthState.DEAD:
-			_trigger_death(last_hit_direction, include_impact_data)
-		MedicalEnums.HealthState.UNCONSCIOUS:
-			if state_was_changed and (_player.controllable or _player.is_ai_player):
-				went_unconscious.emit()
-				var impact_energy := _last_hit_energy_j if include_impact_data else 0.0
-				var impact_mass := _last_hit_mass_kg if include_impact_data else 0.0
-				var impact_type := _last_hit_damage_type if include_impact_data else MedicalEnums.DamageType.FALL
-				_player.go_unconscious(
-					_last_hit_direction, impact_energy, impact_mass, impact_type
-				)
-		# 注意：从 UNCONSCIOUS 恢复意识需要显式治疗（P3 肾上腺素/血袋），
-		# 不会因血量稳定而自动恢复——拟真设计中失血是单向的。
+	var conscious := failure == MedicalEnums.DeathCause.NONE \
+		and vitals.get_blood_pct() > _config.unconscious_blood_threshold_pct \
+		and vitals.perfusion > _config.unconscious_perfusion_threshold \
+		and vitals.oxygenation > _config.unconscious_oxygenation_threshold
+	if conscious and not _conscious:
+		conscious = vitals.perfusion >= _config.revive_min_perfusion \
+			and vitals.oxygenation >= _config.revive_min_oxygenation
 
-func _compute_state() -> MedicalEnums.HealthState:
-	# P2：关键器官（心/脑）被摧毁 → 直接死亡
-	if _lethal_organ_destroyed:
-		return MedicalEnums.HealthState.DEAD
+	var incapacitated := not conscious or vitals.perfusion <= _config.incapacitation_perfusion_threshold \
+		or vitals.oxygenation <= _config.incapacitation_oxygenation_threshold
+	if not incapacitated and _incapacitated:
+		incapacitated = vitals.perfusion < _config.function_recovery_min_perfusion \
+			or vitals.oxygenation < _config.function_recovery_min_oxygenation
+	_set_patient_state(conscious, incapacitated, _compute_state(conscious, incapacitated), impact)
 
-	# 单发致命伤判定（头部/躯干被摧毁性创伤击中）
-	var head_region := vitals.get_region(MedicalEnums.BodyPartId.HEAD)
-	if head_region and head_region.has_lethal_wound(_config.head_lethal_severity):
-		return MedicalEnums.HealthState.DEAD
 
-	var torso_region := vitals.get_region(MedicalEnums.BodyPartId.TORSO)
-	if torso_region and torso_region.has_lethal_wound(_config.torso_lethal_severity):
-		return MedicalEnums.HealthState.DEAD
+func _get_failing_physiology() -> MedicalEnums.DeathCause:
+	if vitals.get_blood_pct() <= _config.fatal_blood_threshold_pct:
+		return MedicalEnums.DeathCause.HEMORRHAGE
+	if is_circulatory_arrest():
+		return MedicalEnums.DeathCause.CIRCULATORY_FAILURE
+	if is_respiratory_arrest():
+		return MedicalEnums.DeathCause.RESPIRATORY_FAILURE
+	return MedicalEnums.DeathCause.NONE
 
-	# 累积伤口致命判定（多次重伤累积导致器官衰竭）
-	if head_region and head_region.get_total_severity() >= _config.head_cumulative_lethal:
-		return MedicalEnums.HealthState.DEAD
 
-	if torso_region and torso_region.get_total_severity() >= _config.torso_cumulative_lethal:
-		return MedicalEnums.HealthState.DEAD
-
-	# 失血性休克/失去意识/死亡
-	var blood_pct: float = vitals.get_blood_pct()
-	if blood_pct <= _config.fatal_blood_threshold_pct:
-		return MedicalEnums.HealthState.DEAD
-	if is_circulatory_arrest() or is_respiratory_arrest():
-		return MedicalEnums.HealthState.DEAD
-	# UNCONSCIOUS 是粘性状态：一旦昏迷，不会因血量稳定而自动恢复，
-	# 只有满足灌注和氧合条件的显式恢复接口才能唤醒。
-	if current_state == MedicalEnums.HealthState.UNCONSCIOUS:
+func _compute_state(conscious: bool, incapacitated: bool) -> MedicalEnums.HealthState:
+	if not conscious:
 		return MedicalEnums.HealthState.UNCONSCIOUS
-	if vitals.perfusion <= _config.unconscious_perfusion_threshold or vitals.oxygenation <= _config.unconscious_oxygenation_threshold or blood_pct <= _config.unconscious_blood_threshold_pct:
-		return MedicalEnums.HealthState.UNCONSCIOUS
-	if blood_pct <= _config.critical_blood_threshold_pct:
+	if incapacitated or vitals.get_blood_pct() <= _config.critical_blood_threshold_pct:
 		return MedicalEnums.HealthState.CRITICAL
-
-	# 有伤 = INJURED
-	for part_id: int in vitals.regions:
-		var region := vitals.regions[part_id] as BodyRegion
-		if region.wounds.size() > 0:
+	for region: BodyRegion in vitals.regions.values():
+		if not region.wounds.is_empty():
 			return MedicalEnums.HealthState.INJURED
-
 	return MedicalEnums.HealthState.HEALTHY
 
-func _trigger_death(impact_direction: Vector3, include_impact_data: bool = true) -> void:
-	if _is_dead:
+
+func _set_patient_state(conscious: bool, incapacitated: bool, state: MedicalEnums.HealthState, impact: DamageInfo = null) -> void:
+	var consciousness_transition := _conscious != conscious
+	var functional_transition := _incapacitated != incapacitated
+	var summary_transition := current_state != state
+	_conscious = conscious
+	_incapacitated = incapacitated
+	current_state = state
+
+	if state != MedicalEnums.HealthState.DEAD:
+		if functional_transition:
+			if not incapacitated and _player.ragdoll_system:
+				_player.ragdoll_system.place_actor_for_medical_recovery(_player)
+			_player.set_medical_incapacitation(incapacitated, impact)
+		if consciousness_transition:
+			_player.set_medical_consciousness(conscious)
+	if consciousness_transition:
+		consciousness_state_changed.emit(conscious)
+		if not conscious and state != MedicalEnums.HealthState.DEAD:
+			went_unconscious.emit()
+	if functional_transition:
+		functional_incapacitation_changed.emit(incapacitated)
+	if summary_transition:
+		state_changed.emit(state)
+
+
+func _set_consciousness_level(level: float) -> void:
+	if is_equal_approx(level, vitals.consciousness_level):
 		return
-	_is_dead = true
+	vitals.consciousness_level = level
+	consciousness_changed.emit(level)
 
-	var death_type := _resolve_death_type(impact_direction)
-	_logger.info("HealthSystem", "Medical death (type: %s, dir: %s)" % [
-		PlayerRagdollSystem.DeathType.keys()[death_type],
-		impact_direction
-	])
-	medically_died.emit(death_type, impact_direction)
-	var impact_energy := _last_hit_energy_j if include_impact_data else 0.0
-	var impact_mass := _last_hit_mass_kg if include_impact_data else 0.0
-	var impact_type := _last_hit_damage_type if include_impact_data else MedicalEnums.DamageType.FALL
+
+func _trigger_death(cause: MedicalEnums.DeathCause, impact: DamageInfo = null) -> void:
+	_death_cause = cause
+	var impact_direction := impact.direction if impact and impact.direction.is_finite() else Vector3.ZERO
+	var death_type := _resolve_death_type(cause, impact_direction)
+	var impact_energy := impact.amount if impact else 0.0
+	var impact_mass := impact.impact_mass_kg if impact and is_finite(impact.impact_mass_kg) else 0.0
+	var impact_type := impact.type if impact else MedicalEnums.DamageType.FALL
 	_player.die(death_type, impact_direction, impact_energy, impact_mass, impact_type)
+	_logger.info("HealthSystem", "Medical death (%s)" % MedicalEnums.DeathCause.keys()[cause])
+	medically_died.emit(death_type, impact_direction)
 
-func _resolve_death_type(dir: Vector3) -> PlayerRagdollSystem.DeathType:
-	# 将致命伤情 + 最后击中方向映射到现有 DeathType
-	var head_region := vitals.get_region(MedicalEnums.BodyPartId.HEAD)
-	var head_lethal: bool = head_region and (
-		head_region.has_lethal_wound(_config.head_lethal_severity) or
-		head_region.get_total_severity() >= _config.head_cumulative_lethal
-	)
 
-	# 判断是否正面（dir 指向玩家的入射方向，与玩家朝向 dot > 0 为正面）
-	var from_front: bool = false
-	if dir != Vector3.ZERO:
-		from_front = dir.dot(_player.global_basis.z) > 0.0
-
-	if head_lethal:
-		# 蹲姿爆头优先判定（姿态值 > 0.5 视为蹲姿）
-		var is_crouching := _player.stance_controller and _player.stance_controller.get_stance_value() > 0.5
-		if is_crouching:
-			return PlayerRagdollSystem.DeathType.CROUCHING_HEADSHOT
-		return PlayerRagdollSystem.DeathType.FRONT_HEADSHOT if from_front else PlayerRagdollSystem.DeathType.BACK_HEADSHOT
-
-	# 检查所有伤口，看是否有爆炸伤
-	for part_id: int in vitals.regions:
-		for wound in (vitals.regions[part_id] as BodyRegion).wounds:
-			if (wound as Wound).type == MedicalEnums.WoundType.BLAST_TRAUMA:
-				return PlayerRagdollSystem.DeathType.EXPLOSION
-
-	# 方向未知时返回 GENERIC
-	if dir == Vector3.ZERO:
+func _resolve_death_type(cause: MedicalEnums.DeathCause, dir: Vector3) -> PlayerRagdollSystem.DeathType:
+	if cause != MedicalEnums.DeathCause.CATASTROPHIC_BRAIN_INJURY or dir.is_zero_approx():
 		return PlayerRagdollSystem.DeathType.GENERIC
-
-	return PlayerRagdollSystem.DeathType.FRONT if from_front else PlayerRagdollSystem.DeathType.BACK
+	if _player.stance_controller and _player.stance_controller.get_stance_value() > 0.5:
+		return PlayerRagdollSystem.DeathType.CROUCHING_HEADSHOT
+	return PlayerRagdollSystem.DeathType.FRONT_HEADSHOT if dir.dot(_player.global_basis.z) > 0.0 \
+		else PlayerRagdollSystem.DeathType.BACK_HEADSHOT
 
 
 # 私有 — 死亡/复活生命周期 ─────────────────────────────────
 
-## 死亡：销毁全部 hitbox。布娃娃启动后 PhysicalBone3D（layer 2）接管命中检测，
+## 死亡：销毁全部 hitbox。布娃娃启动后 Ragdoll 层的 PhysicalBone3D 接管命中检测，
 ## HitResolver 按骨骼名映射部位；同时避免两套碰撞体在同一层重叠。
 func _on_player_died() -> void:
+	if not _is_dead:
+		_death_cause = MedicalEnums.DeathCause.EXTERNAL
+	_set_patient_state(false, false, MedicalEnums.HealthState.DEAD)
+	_set_consciousness_level(0.0)
 	_destroy_hitboxes()
-
-## 复活：重建 hitbox，并将生理状态重置为初始值（P3 治疗系统实装后
-## 复活将改为保留伤情的"抢救"流程，此处的完全重置仅供调试复活使用）。
-func _on_player_revived() -> void:
-	vitals.initialize(_config)
-	_morphine_time_remaining = 0.0
-	_last_hit_direction = Vector3.ZERO
-	_last_hit_energy_j = 0.0
-	_last_hit_mass_kg = 0.0
-	_last_hit_damage_type = MedicalEnums.DamageType.BULLET
-	_lethal_organ_destroyed = false
-	_is_dead = false
-	_tick_timer = 0.0
-	current_state = MedicalEnums.HealthState.HEALTHY
-	state_changed.emit(current_state)
-	blood_changed.emit(vitals.get_blood_pct())
-	bleeding_changed.emit(0.0)
-	pain_changed.emit(0.0)
-	_create_hitboxes()
 
 # 私有 — 模型加载与 Hitbox 创建 ────────────────────────────
 
@@ -933,6 +938,8 @@ func _create_hitboxes() -> void:
 	# 模型热重载/复活时先清理旧 hitbox，防止 _hitboxes 残留失效引用或重复创建
 	_destroy_hitboxes()
 
+	if _is_dead:
+		return
 	if not _player or not _player.model_manager or not _player.model_manager.skeleton:
 		_logger.warn("HealthSystem", "Cannot create hitboxes: skeleton not found")
 		return
@@ -1042,16 +1049,17 @@ func debug_add_wound(part: MedicalEnums.BodyPartId, severity: float, bleed_overr
 	region.add_wound(w)
 	wound_added.emit(w)
 	bleeding_changed.emit(vitals.total_bleed_rate())
-	_evaluate_state(Vector3.ZERO)
+	_evaluate_state(0.0)
 
 
-## 直接设置血量百分比（0.0–1.0）。降到致命阈值以下会正常触发死亡流程。
+## 直接设置血量百分比（0.0–1.0），由生理状态机处理后果。
 func debug_set_blood_pct(pct: float) -> void:
 	if _is_dead or not vitals:
 		return
 	vitals.blood_volume_ml = clampf(pct, 0.0, 1.0) * vitals.max_blood_volume_ml
 	blood_changed.emit(vitals.get_blood_pct())
-	_evaluate_state(Vector3.ZERO)
+	_update_perfusion(0.0)
+	_evaluate_state(0.0)
 
 
 ## 清除全部伤口及 P2 结构伤情（器官损伤/骨折/呼吸惩罚）
@@ -1065,7 +1073,6 @@ func debug_clear_wounds() -> void:
 		region.organ_damage.clear()
 		region.fractured_bones.clear()
 		region.splinted_bones.clear()
-	vitals.breathing_effectiveness = 1.0
-	_lethal_organ_destroyed = false
+	_recompute_respiration(0.0)
 	bleeding_changed.emit(0.0)
-	_evaluate_state(Vector3.ZERO)
+	_evaluate_state(0.0)

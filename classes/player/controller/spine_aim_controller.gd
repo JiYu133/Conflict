@@ -52,11 +52,12 @@ func setup(
 		_logger.info("SpineAim", "脊柱视角旋转已启用，骨骼数=%d" % _modifier.get_valid_bone_count())
 
 
-func process_aim(delta: float, enabled: bool = true) -> void:
+func process_aim(delta: float, enabled: bool = true, aim_weight: float = 1.0) -> void:
 	if not _modifier:
 		return
 
 	_modifier.apply_aim = enabled
+	_modifier.aim_weight = aim_weight
 	if not enabled:
 		_current_pitch = 0.0
 		_current_yaw = 0.0
@@ -66,6 +67,7 @@ func process_aim(delta: float, enabled: bool = true) -> void:
 		_modifier.yaw_radians = 0.0
 		_modifier.free_pitch_radians = 0.0
 		_modifier.free_yaw_radians = 0.0
+		_modifier.ads_blend = 0.0
 		_modifier.head_target_valid = false
 		return
 	var base_pitch := 0.0
@@ -83,15 +85,22 @@ func process_aim(delta: float, enabled: bool = true) -> void:
 	var free_yaw := 0.0
 	if is_instance_valid(_camera_controller):
 		var max_yaw := deg_to_rad(_config.max_look_yaw_degrees)
-		target_yaw = clampf(_camera_controller.get_body_yaw_offset(), -max_yaw, max_yaw) * _config.influence
+		var aim_limit := max_yaw
+		if not _player.is_ai_player and _player.is_on_floor() and _player.movement_controller.has_horizontal_motion():
+			aim_limit = minf(aim_limit, deg_to_rad(_config.moving_max_look_yaw_degrees))
+		target_yaw = clampf(_camera_controller.get_body_yaw_offset(), -aim_limit, aim_limit) * _config.influence
 		free_yaw = clampf(_camera_controller.get_free_yaw_offset(), -max_yaw, max_yaw)
 	_current_yaw = lerpf(_current_yaw, target_yaw, blend)
 	_current_free_pitch = lerpf(_current_free_pitch, clampf(free_pitch, min_pitch, max_pitch), blend)
 	_current_free_yaw = lerpf(_current_free_yaw, free_yaw, blend)
-	_modifier.pitch_radians = _current_pitch
-	_modifier.yaw_radians = _current_yaw
+	_modifier.pitch_radians = _current_pitch * aim_weight
+	_modifier.yaw_radians = _current_yaw * aim_weight
 	_modifier.free_pitch_radians = _current_free_pitch
 	_modifier.free_yaw_radians = _current_free_yaw
+	if is_instance_valid(_camera_controller):
+		_modifier.ads_blend = _camera_controller.get_ads_blend() * aim_weight
+		_modifier.aim_yaw = _camera_controller.get_base_view_yaw()
+		_modifier.aim_pitch = base_pitch
 	_update_head_muzzle_target()
 
 
@@ -114,26 +123,37 @@ func _update_head_muzzle_target() -> void:
 
 class SpineAimModifier extends SkeletonModifier3D:
 	var apply_aim: bool = true
+	var aim_weight: float = 1.0
 	var pitch_radians: float = 0.0
 	var yaw_radians: float = 0.0
 	var free_pitch_radians: float = 0.0
 	var free_yaw_radians: float = 0.0
+	var ads_blend: float = 0.0
+	var aim_yaw: float = 0.0
+	var aim_pitch: float = 0.0
 	var head_target_world_position: Vector3 = Vector3.ZERO
 	var head_target_valid: bool = false
 	var post_aim_pose: Callable
 
 	var _player: BasePlayer
+	var _config: SpineAimConfig
 	var _bone_indices: Array[int] = []
 	var _bone_weights: Array[float] = []
 	var _free_look_bone_indices: Array[int] = []
 	var _free_look_bone_weights: Array[float] = []
 	var _head_bone_idx: int = -1
+	var _head_yaw_reference_idx: int = -1
+	var _head_rest_to_view := Basis.IDENTITY
+	var _reference_rest_to_view := Basis.IDENTITY
+	var _ads_chest_bone_idx: int = -1
+	var _ads_shoulder_bone_idx: int = -1
 	var _head_to_view_basis: Basis = Basis.IDENTITY
 	var _head_alignment_calibrated: bool = false
 
 
 	func setup(player: BasePlayer, config: SpineAimConfig) -> void:
 		_player = player
+		_config = config
 		var skeleton := get_skeleton()
 		if not skeleton:
 			return
@@ -145,7 +165,26 @@ class SpineAimModifier extends SkeletonModifier3D:
 		_free_look_bone_indices.assign(free_data["indices"])
 		_free_look_bone_weights.assign(free_data["weights"])
 		_head_bone_idx = skeleton.find_bone(config.head_bone_name)
+		_setup_head_yaw_reference(skeleton)
+		_ads_chest_bone_idx = skeleton.find_bone(config.ads_chest_bone_name)
+		_ads_shoulder_bone_idx = skeleton.find_bone(config.ads_shoulder_bone_name)
 		_head_alignment_calibrated = false
+
+
+	func _setup_head_yaw_reference(skeleton: Skeleton3D) -> void:
+		if _head_bone_idx < 0:
+			return
+		_head_yaw_reference_idx = skeleton.find_bone(_config.head_yaw_reference_bone_name)
+		if _head_yaw_reference_idx < 0 or _head_yaw_reference_idx == _head_bone_idx:
+			_head_yaw_reference_idx = skeleton.get_bone_parent(_head_bone_idx)
+		if _head_yaw_reference_idx < 0:
+			return
+		# Express both imported rest orientations in the same forward/up frame.
+		var skeleton_view := skeleton.global_basis.orthonormalized().inverse() * _player.global_basis.orthonormalized()
+		var head_rest := skeleton.get_bone_global_rest(_head_bone_idx).basis.orthonormalized()
+		var reference_rest := skeleton.get_bone_global_rest(_head_yaw_reference_idx).basis.orthonormalized()
+		_head_rest_to_view = head_rest.inverse() * skeleton_view
+		_reference_rest_to_view = reference_rest.inverse() * skeleton_view
 
 
 	func _collect_bones(skeleton: Skeleton3D, names: Array[String], weights: Array[float]) -> Dictionary:
@@ -196,15 +235,39 @@ class SpineAimModifier extends SkeletonModifier3D:
 				_bone_indices[i],
 				Quaternion(skeleton_up, yaw_radians * _bone_weights[i]) * Quaternion(skeleton_right, pitch_radians * _bone_weights[i])
 			)
-		for i in _free_look_bone_indices.size():
-			_apply_global_rotation(
-				skeleton,
-				_free_look_bone_indices[i],
-				Quaternion(skeleton_up, free_yaw_radians * _free_look_bone_weights[i]) * Quaternion(skeleton_right, free_pitch_radians * _free_look_bone_weights[i])
-			)
-		_align_head_to_muzzle_target(skeleton)
+		if ads_blend > 0.0:
+			_apply_ads_posture(skeleton)
+		_align_head_view(skeleton)
 		if post_aim_pose.is_valid():
 			post_aim_pose.call(skeleton, _apply_global_rotation)
+		var has_free_look := not is_zero_approx(free_yaw_radians) or not is_zero_approx(free_pitch_radians)
+		if has_free_look:
+			for i in _free_look_bone_indices.size():
+				var weight := _free_look_bone_weights[i]
+				_apply_global_rotation(skeleton, _free_look_bone_indices[i],
+					Quaternion(skeleton_up, free_yaw_radians * weight) * Quaternion(skeleton_right, free_pitch_radians * weight))
+		if not _player.is_ai_player and (aim_weight > 0.0 or has_free_look):
+			_limit_head_yaw(skeleton)
+
+
+	func _limit_head_yaw(skeleton: Skeleton3D) -> void:
+		if _head_yaw_reference_idx < 0:
+			return
+		var head_basis := skeleton.get_bone_global_pose(_head_bone_idx).basis.orthonormalized()
+		var reference_basis := skeleton.get_bone_global_pose(_head_yaw_reference_idx).basis.orthonormalized()
+		var head_view := head_basis * _head_rest_to_view
+		var reference_view := reference_basis * _reference_rest_to_view
+		var relative_forward := reference_view.inverse() * (-head_view.z)
+		if Vector2(relative_forward.x, relative_forward.z).length_squared() < 0.000001:
+			return
+		var yaw := atan2(-relative_forward.x, -relative_forward.z)
+		var normal_limit := deg_to_rad(_config.max_head_yaw_degrees)
+		var free_limit := deg_to_rad(_config.max_free_look_head_yaw_degrees)
+		# As the free-look offset returns to zero, its extra yaw range fades with it.
+		var limit := minf(normal_limit + absf(free_yaw_radians), maxf(normal_limit, free_limit))
+		var correction := clampf(yaw, -limit, limit) - yaw
+		if not is_zero_approx(correction):
+			_apply_global_rotation(skeleton, _head_bone_idx, Quaternion(reference_view.y.normalized(), correction))
 
 
 	func _calibrate_head_view_basis(skeleton: Skeleton3D) -> void:
@@ -221,8 +284,25 @@ class SpineAimModifier extends SkeletonModifier3D:
 		_head_alignment_calibrated = true
 
 
-	func _align_head_to_muzzle_target(skeleton: Skeleton3D) -> void:
-		if not head_target_valid or not _head_alignment_calibrated or _head_bone_idx < 0:
+	func _apply_ads_posture(skeleton: Skeleton3D) -> void:
+		var aim_frame := Basis(Vector3.UP, aim_yaw)
+		var skeleton_inverse := skeleton.global_basis.orthonormalized().inverse()
+		var right := skeleton_inverse * aim_frame.x
+		if _ads_chest_bone_idx >= 0:
+			_apply_global_rotation(skeleton, _ads_chest_bone_idx,
+				Quaternion(right, -deg_to_rad(_config.ads_chest_lean_degrees) * ads_blend))
+		if _ads_shoulder_bone_idx >= 0:
+			_apply_global_rotation(skeleton, _ads_shoulder_bone_idx,
+				Quaternion(right, deg_to_rad(_config.ads_shoulder_raise_degrees) * ads_blend))
+		if _head_bone_idx >= 0:
+			var head_offset := skeleton.global_basis.inverse() * (aim_frame * _config.ads_head_offset) * ads_blend
+			var head_pose := skeleton.get_bone_global_pose(_head_bone_idx)
+			head_pose.origin += head_offset
+			skeleton.set_bone_global_pose(_head_bone_idx, head_pose)
+
+
+	func _align_head_view(skeleton: Skeleton3D) -> void:
+		if aim_weight <= 0.0 or not head_target_valid or not _head_alignment_calibrated or _head_bone_idx < 0:
 			return
 		var skeleton_basis := skeleton.global_basis.orthonormalized()
 		var head_pose := skeleton.get_bone_global_pose(_head_bone_idx)
@@ -231,6 +311,9 @@ class SpineAimModifier extends SkeletonModifier3D:
 		if not target_direction.is_finite() or target_direction.is_zero_approx():
 			return
 		target_direction = target_direction.normalized()
+		if ads_blend > 0.0:
+			var aim_direction := -Basis.from_euler(Vector3(aim_pitch, aim_yaw, 0.0)).z
+			target_direction = target_direction.slerp(aim_direction, ads_blend).normalized()
 		var world_up := _player.global_basis.orthonormalized().y.normalized()
 		if absf(target_direction.dot(world_up)) > 0.999:
 			world_up = _player.global_basis.orthonormalized().z.normalized()
@@ -244,7 +327,7 @@ class SpineAimModifier extends SkeletonModifier3D:
 		var world_delta := Quaternion(desired_head_basis) * Quaternion(current_head_basis).inverse()
 		var skeleton_rotation := Quaternion(skeleton_basis)
 		var skeleton_delta := skeleton_rotation.inverse() * world_delta * skeleton_rotation
-		_apply_global_rotation(skeleton, _head_bone_idx, skeleton_delta.normalized())
+		_apply_global_rotation(skeleton, _head_bone_idx, Quaternion.IDENTITY.slerp(skeleton_delta.normalized(), aim_weight))
 
 
 	func _apply_global_rotation(skeleton: Skeleton3D, bone_idx: int, global_extra: Quaternion) -> void:

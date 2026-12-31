@@ -120,9 +120,14 @@ if (-not $Quick) {
         'movement_body_yaw_runner',
         'force_integration_runner',
         'force_system_runner',
+        'player_ragdoll_runner',
+        'weapon_reload_runner',
+        'weapon_mod_loadout_runner',
+        'encounter_rules_check',
         'medical_system_p4_runner',
         'player_audio_interface_runner'
         'player_components_runner'
+        'player_suppression_runner'
     )) {
         $totalErrors += Test-Godot -Label $runner -Arguments "res://tests/$runner.tscn --fixed-fps 60 --quit-after 3000" -Runner
     }

@@ -60,6 +60,7 @@ var _chip_layer: Control
 ## 改装草稿：{ slot_name: AttachmentConfig }。所有操作只改这里，
 ## 预览实时反映草稿；点"应用更改"才写回真枪。核心槽位空缺时禁止应用。
 var _draft: Dictionary = {}
+var _draft_weapon: BaseWeapon
 ## { slot_name: float }，与配件配置分离，避免改动共享资源
 var _draft_rail_offsets: Dictionary = {}
 var _dirty := false
@@ -111,6 +112,7 @@ func open() -> void:
 	if _player:
 		_player.acquire_control_lock(BasePlayer.CONTROL_LOCK_WEAPON_MOD)
 		_player.request_mouse_mode(BasePlayer.CONTROL_LOCK_WEAPON_MOD, Input.MOUSE_MODE_VISIBLE, 100)
+	_draft_weapon = _current_weapon()
 	_draft = _capture_attachment_state()
 	_draft_rail_offsets = _capture_rail_offsets()
 	_dirty = false
@@ -125,6 +127,7 @@ func close() -> void:
 	_dragging_view = false
 	_view_dragged = false
 	_open = false
+	_draft_weapon = null
 	visible = false
 	if _background_blur_layer:
 		_background_blur_layer.visible = false
@@ -453,7 +456,7 @@ func _build_footer(parent: Control) -> void:
 
 # ── 数据构建 ────────────────────────────────────────────────
 
-func _current_weapon():
+func _current_weapon() -> BaseWeapon:
 	if not _player or not _player.weapon_manager:
 		return null
 	return _player.weapon_manager.current_weapon
@@ -1094,46 +1097,20 @@ func _refresh_apply_state() -> void:
 		_notice.visible = false
 
 
-## 把草稿写回真枪：逐槽比对，不同就先卸后装；反复扫描直到稳定，
-## 保证嵌套槽位（机匣盖→导轨、护木→下挂）也能正确落位。
 func _apply_changes() -> void:
-	if not _missing_core_slots().is_empty():
+	if not _dirty or not _player or not _player.weapon_manager:
 		return
-	var weapon = _current_weapon()
-	if not weapon or not weapon.attachment_manager:
+	var error: String = _player.weapon_manager.apply_attachment_loadout(_draft_weapon, _draft, _draft_rail_offsets)
+	if not error.is_empty():
+		_notice.text = error
+		_notice.visible = true
 		return
-	var am = weapon.attachment_manager
-	var guard := 0
-	var progressed := true
-	while progressed and guard < 16:
-		guard += 1
-		progressed = false
-		var keys: Array[String] = []
-		for slot in am.get_slots():
-			keys.append((slot as AttachmentSlot).get_slot_key())
-		for key in keys:
-			var slot: AttachmentSlot = am.get_slot(key)
-			if not slot:
-				continue
-			var want: AttachmentConfig = _draft.get(key, null)
-			var have: AttachmentConfig = slot.current_attachment.config \
-				if slot.current_attachment else null
-			if want == have:
-				continue
-			if slot.current_attachment:
-				weapon.detach_attachment(key)
-				progressed = true
-			if want:
-				if weapon.equip_attachment(key, want):
-					progressed = true
-	for slot_name in _draft_rail_offsets:
-		am.set_rail_offset(slot_name, float(_draft_rail_offsets[slot_name]))
-	_dirty = false
 	_logger.info("WeaponMod", "改装已应用到武器")
-	_rebuild_all()
+	_revert_changes()
 
 
 func _revert_changes() -> void:
+	_draft_weapon = _current_weapon()
 	_draft = _capture_attachment_state()
 	_draft_rail_offsets = _capture_rail_offsets()
 	_dirty = false

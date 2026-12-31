@@ -19,7 +19,7 @@ func _enter() -> void:
 	_elapsed = 0.0
 	var brain := AIBT.brain_of(agent)
 	if brain:
-		brain.activity = get_task_name()
+		brain.begin_action(self)
 		brain.set_stance(false)
 
 
@@ -43,4 +43,4 @@ func _tick(delta: float) -> Status:
 func _exit() -> void:
 	var brain := AIBT.brain_of(agent)
 	if brain:
-		brain.stop()
+		brain.end_action(self)

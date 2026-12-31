@@ -5,5 +5,5 @@
 [resource]
 script = ExtResource("1_cuauq")
 sprint_cost_per_sec = 12.0
-walk_cost_per_sec = 1.0
+stance_cost_per_sec = 1.0
 jump_cost = 20.0

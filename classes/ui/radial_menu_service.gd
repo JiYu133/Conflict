@@ -75,6 +75,7 @@ func open(action_id: String) -> bool:
 func close(confirm: bool = true) -> void:
 	if not _open:
 		return
+	confirm = confirm and is_instance_valid(_player) and _player.can_act_physically()
 	var selected := _menu.get_selected_option()
 	if confirm and selected and selected.id == "__radial_previous":
 		_page_index = max(_page_index - 1, 0)
@@ -107,7 +108,7 @@ func _process(delta: float) -> void:
 	if _open:
 		var stick := Vector2(Input.get_joy_axis(0, JOY_AXIS_RIGHT_X), Input.get_joy_axis(0, JOY_AXIS_RIGHT_Y))
 		_menu.update_stick(stick)
-		if not _player or not is_instance_valid(_player) or not _player.is_alive:
+		if not is_instance_valid(_player) or not _player.can_act_physically():
 			close(false)
 
 
@@ -166,7 +167,7 @@ func _input(event: InputEvent) -> void:
 			if _pending_action_id == action_id:
 				var pressed_time := _pending_time
 				_clear_pending_input()
-				if pressed_time < _get_hold_threshold():
+				if pressed_time < _get_hold_threshold() and _can_start_wheel():
 					var callback: Callable = wheel.short_press
 					if callback.is_valid():
 						callback.call()
@@ -179,7 +180,7 @@ func _input(event: InputEvent) -> void:
 
 
 func _can_start_wheel() -> bool:
-	return _player and is_instance_valid(_player) and _player.is_alive and _player.controllable
+	return is_instance_valid(_player) and _player.can_act_physically() and _player.controllable
 
 
 func _clear_pending_input() -> void:
@@ -209,8 +210,7 @@ func _open_wheel(action_id: String) -> bool:
 	_open = true
 	_player.request_mouse_mode(MOUSE_OWNER, Input.MOUSE_MODE_VISIBLE, 120)
 	if _player.weapon_manager:
-		_player.weapon_manager.release_trigger()
-		_player.weapon_manager.set_aiming(false)
+		_player.weapon_manager.cancel_held_input()
 	_show_page()
 	return true
 

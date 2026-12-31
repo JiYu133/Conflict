@@ -12,7 +12,7 @@ func _generate_name() -> String:
 func _enter() -> void:
 	var brain := AIBT.brain_of(agent)
 	if brain:
-		brain.activity = get_task_name()
+		brain.begin_action(self)
 		brain.stop()
 		brain.release_weapon()
 		brain.set_stance(false)
@@ -27,3 +27,9 @@ func _tick(_delta: float) -> Status:
 		return SUCCESS
 	brain.clear_malfunction()
 	return RUNNING
+
+
+func _exit() -> void:
+	var brain := AIBT.brain_of(agent)
+	if brain:
+		brain.end_action(self)

@@ -29,6 +29,13 @@ extends Resource
 @export var recoil_yaw_damping: float = 28.0
 @export_range(0.0, 1.5, 0.001) var recoil_max_pitch_rad: float = 0.18
 @export_range(0.0, 1.5, 0.001) var recoil_max_yaw_rad: float = 0.10
+## 肩部受力传给镜头的轻微横滚。倍率的符号控制横滚方向。
+@export_range(-1.0, 1.0, 0.01) var recoil_roll_gain: float = 0.35
+@export_range(0.0, 1.0, 0.01) var recoil_max_roll_degrees: float = 0.35
+## 每单位后坐线冲量带给镜头的初速度。默认产生毫米级身体震动。
+@export_range(0.0, 0.2, 0.005) var recoil_body_impulse_gain: float = 0.055
+## 身体震动的最大后移（米）。
+@export_range(0.0, 0.03, 0.001) var recoil_body_max_distance: float = 0.008
 ## Deprecated compatibility field. ADS never changes recoil recovery.
 @export_storage var recoil_ads_stiffness_multiplier: float = 2.0
 

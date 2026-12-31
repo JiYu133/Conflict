@@ -37,6 +37,7 @@ const DEFAULTS := {
 	"controls/radial_menu_hold_threshold": 0.25,
 	"controls/invert_y": false,
 	"controls/ads_input_mode": "hold",
+	"controls/fire_interrupts_sprint": false,
 	"graphics/window_mode": "fullscreen",
 	"graphics/magnified_scope_mode": "dual_camera",
 	"graphics/hit_camera_impact": 1.0,
@@ -160,7 +161,7 @@ func _normalize_value(key: String, value: Variant) -> Variant:
 			return clampf(float(value), 0.10, 3.00)
 		"controls/radial_menu_hold_threshold":
 			return clampf(float(value), 0.10, 1.00)
-		"controls/invert_y":
+		"controls/invert_y", "controls/fire_interrupts_sprint":
 			return bool(value)
 		"controls/ads_input_mode":
 			var mode := String(value)

@@ -1,0 +1,6 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://tests/weapon_mod_loadout_runner.gd" id="1"]
+
+[node name="WeaponModLoadoutRunner" type="Node3D"]
+script = ExtResource("1")
