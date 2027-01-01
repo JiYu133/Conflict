@@ -1,17 +1,16 @@
-[gd_scene load_steps=2 format=3 uid="uid://c36gqn03pvlnr"]
+[gd_scene format=3 uid="uid://c36gqn03pvlnr"]
 
-[ext_resource type="Script" path="res://addons/proton_scatter/src/stack/inspector_plugin/ui/modifier/components/header/parameter_spinbox.gd" id="1_f0oq6"]
+[ext_resource type="Script" uid="uid://buketnceycyfw" path="res://addons/proton_scatter/src/stack/inspector_plugin/ui/modifier/components/header/parameter_spinbox.gd" id="1_f0oq6"]
 
-[node name="ParameterSpinbox" type="MarginContainer"]
+[node name="ParameterSpinbox" type="MarginContainer" unique_id=837438715]
 offset_right = 83.0625
 offset_bottom = 31.0
 size_flags_horizontal = 4
 size_flags_vertical = 4
-script = ExtResource( "1_f0oq6" )
+script = ExtResource("1_f0oq6")
 
-[node name="SpinBox" type="SpinBox" parent="."]
-offset_right = 83.0
-offset_bottom = 31.0
+[node name="SpinBox" type="SpinBox" parent="." unique_id=852996152]
+layout_mode = 2
 min_value = -100.0
 allow_greater = true
 allow_lesser = true

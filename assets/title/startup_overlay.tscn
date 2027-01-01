@@ -77,9 +77,7 @@ grow_vertical = 2
 theme_override_colors/font_color = Color(0.93, 0.94, 0.96, 1)
 theme_override_fonts/font = ExtResource("4_font")
 theme_override_font_sizes/font_size = 28
-text = "本游戏含有血腥暴力内容且映射了战争
-
-        参照俄乌战争现实情况制作"
+text = "本游戏含有血腥暴力内容且映射了战争"
 horizontal_alignment = 1
 vertical_alignment = 1
 autowrap_mode = 3

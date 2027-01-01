@@ -5,9 +5,9 @@ signal physical_recoil_applied(recoil_data: Dictionary)
 
 # Physics-driven recoil component.
 # Each shot adds angular velocity from RecoilPhysicsModel; a damped spring
-# then returns the camera offset to zero.
+# then returns the weapon's angular offset to zero.
 
-const MAX_CAMERA_OFFSET_RAD := 0.6
+const MAX_OFFSET_RAD := 0.6
 
 var config: WeaponConfig
 var attachment_manager: AttachmentManager
@@ -67,18 +67,22 @@ func _process(delta: float) -> void:
 	var inv_inertia_pitch := 1.0 / maxf(physics_model.inertia_pitch, 0.05)
 	var inv_inertia_yaw := 1.0 / maxf(physics_model.inertia_yaw, 0.05)
 
-	var pitch_accel := -stiffness * inv_inertia_pitch * _pitch
-	pitch_accel -= damping * inv_inertia_pitch * _pitch_velocity
-	var yaw_accel := -stiffness * inv_inertia_yaw * _yaw
-	yaw_accel -= damping * inv_inertia_yaw * _yaw_velocity
+	# Resolve the short recoil response at low render frame rates too.
+	var inv_inertia := maxf(inv_inertia_pitch, inv_inertia_yaw)
+	var damping_rate := damping * inv_inertia
+	var step_limit := 3.2 / maxf(damping_rate + sqrt(damping_rate * damping_rate + 4.0 * stiffness * inv_inertia), 1.0)
+	var steps := maxi(1, ceili(delta / minf(step_limit, 1.0 / 120.0)))
+	var step := delta / steps
+	for i in steps:
+		_pitch_velocity -= (stiffness * _pitch + damping * _pitch_velocity) * inv_inertia_pitch * step
+		_yaw_velocity -= (stiffness * _yaw + damping * _yaw_velocity) * inv_inertia_yaw * step
+		_pitch = clampf(_pitch + _pitch_velocity * step, -MAX_OFFSET_RAD, MAX_OFFSET_RAD)
+		_yaw = clampf(_yaw + _yaw_velocity * step, -MAX_OFFSET_RAD, MAX_OFFSET_RAD)
 
-	_pitch_velocity += pitch_accel * delta
-	_yaw_velocity += yaw_accel * delta
-	_pitch += _pitch_velocity * delta
-	_yaw += _yaw_velocity * delta
 
-	_pitch = clampf(_pitch, -MAX_CAMERA_OFFSET_RAD, MAX_CAMERA_OFFSET_RAD)
-	_yaw = clampf(_yaw, -MAX_CAMERA_OFFSET_RAD, MAX_CAMERA_OFFSET_RAD)
+## Weapon-local pitch and yaw in radians.
+func get_angular_offset() -> Vector2:
+	return Vector2(_pitch, _yaw)
 
 
 func get_physics_snapshot() -> Dictionary:

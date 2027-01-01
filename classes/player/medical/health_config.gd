@@ -33,31 +33,15 @@ extends Resource
 ## 触发 UNCONSCIOUS（失去意识）状态的血量百分比阈值（跌破此值无法操控，但仍存活可被救治）。
 ## 医学参考：失血 30–40% 进入 Class III，通常导致意识模糊乃至昏迷。
 @export_range(0.0, 1.0) var unconscious_blood_threshold_pct: float = 0.4
-## 血液耗尽死亡阈值（跌破此值即死亡）。
-## 医学参考：失血 >40%（>2000 ml）为危及生命的 Class IV 失血性休克。
+## Blood fraction below which sustained hemorrhagic shock is fatal.
 @export_range(0.0, 1.0) var fatal_blood_threshold_pct: float = 0.3
-
-@export_group("部位致命阈值 / Lethality Thresholds")
-## 头部单次伤口致命阈值（severity >= 此值立即死亡）。
-## 注意：severity 为开放量表可超过 1.0（如 7.62×39 ≈ 1.76），阈值也允许 >1.0。
-## 调参提示：值越低越容易被一枪爆头；0.5 左右为"高威力武器单发即死"，>1.0 为"需要多发或高威力弹"。
-@export_range(0.0, 3.0, 0.01, "or_greater") var head_lethal_severity: float = 0.7
-## 躯干单次伤口致命阈值。躯干耐受性通常高于头部，建议设为 head_lethal_severity 的 1.2–1.5 倍。
-## （默认 .tres 使用 1.5，超过旧的 0–1 滑条范围，故此处放宽为开放上限。）
-@export_range(0.0, 3.0, 0.01, "or_greater") var torso_lethal_severity: float = 0.85
-## 头部累积伤口致命阈值（总 severity >= 此值死亡），用于多发低威力弹累积致死判定。
-@export var head_cumulative_lethal: float = 1.2
-## 躯干累积伤口致命阈值。
-@export var torso_cumulative_lethal: float = 2.5
 
 @export_group("弹道 / Ballistics")
 ## 动能（J）转伤口 severity 的换算基准。
 ## 公式：severity = KE / ke_per_severity_unit
 ## 注意：本脚本的回退默认值为 1200（与 health_config_default.tres 一致）。
 ## 典型值参考（ke_per_severity_unit = 1200 时）：
-##   5.45×39（3.45g @ 880m/s）→ ~1335J → severity ≈ 1.11（接近躯干单发致命）
-##   7.62×39（7.9g  @ 730m/s）→ ~2108J → severity ≈ 1.76（躯干高概率致命）
-## 值越大则越难造成重伤；建议范围：600–2000。
+## 大于 1.0 的伤口严重度可用于软组织出血、疼痛和器官损伤计算。
 @export var ke_per_severity_unit: float = 1200.0
 ## 受伤后立即血量损失的换算系数（模拟液压冲击效应）。
 ## 公式：立即失血（ml）= severity × immediate_blood_loss_per_severity
@@ -70,9 +54,13 @@ extends Resource
 
 @export_group("Physiology")
 @export_range(0.0, 1.0) var open_chest_wound_penalty: float = 0.35
+@export_range(0.01, 5.0) var cardiac_output_change_rate: float = 1.25
+@export_range(0.01, 2.0) var oxygenation_decline_rate: float = 0.8
 @export_range(0.01, 2.0) var oxygenation_recovery_rate: float = 0.8
 @export_range(0.0, 1.0) var respiratory_arrest_threshold: float = 0.05
 @export_range(0.0, 1.0) var circulatory_arrest_threshold: float = 0.05
+## Seconds of continuous physiological failure before death.
+@export_range(0.1, 60.0) var fatal_physiology_duration: float = 6.0
 @export_range(0.0, 1.0) var unconscious_perfusion_threshold: float = 0.4
 @export_range(0.0, 1.0) var unconscious_oxygenation_threshold: float = 0.35
 @export_range(0.0, 1.0) var revive_min_perfusion: float = 0.55
@@ -91,6 +79,10 @@ extends Resource
 @export_range(0.0, 1.0) var adrenaline_respiratory_load: float = 0.1
 
 @export_group("Functional Impairment")
+@export_range(0.0, 1.0) var incapacitation_perfusion_threshold: float = 0.55
+@export_range(0.0, 1.0) var incapacitation_oxygenation_threshold: float = 0.48
+@export_range(0.0, 1.0) var function_recovery_min_perfusion: float = 0.62
+@export_range(0.0, 1.0) var function_recovery_min_oxygenation: float = 0.55
 @export_range(0.0, 1.0) var pain_movement_penalty: float = 0.25
 @export_range(0.0, 1.0) var pain_aim_penalty: float = 0.35
 @export_range(0.0, 1.0) var fractured_leg_multiplier: float = 0.35

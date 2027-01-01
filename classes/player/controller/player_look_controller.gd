@@ -6,6 +6,9 @@ extends Node
 ## Speed used to return the temporary free-look offset to zero after release.
 const RETURN_SPEED := 9.0
 const BODY_TURN_SENSITIVITY_RATIO := 0.8
+const INCAPACITATED_YAW_LIMIT := PI / 6.0
+const INCAPACITATED_PITCH_LIMIT := PI / 10.0
+const INCAPACITATED_LOOK_RESPONSE := 11.0
 
 var _player: BasePlayer
 var _camera_config: CameraConfig
@@ -17,8 +20,12 @@ var _base_pitch: float = 0.0
 var _free_yaw_offset: float = 0.0
 var _free_pitch_offset: float = 0.0
 var _free_look_active: bool = false
+var _ai_look_started := false
 var _ground_body_yaw: float = 0.0
 var _tracking_ground_body_yaw: bool = false
+var _incapacitated_look := Vector2.ZERO
+var _incapacitated_look_target := Vector2.ZERO
+var _look_consciousness := 1.0
 
 
 func initialize(player: BasePlayer, camera_config: CameraConfig, settings_service) -> void:
@@ -33,7 +40,12 @@ func initialize(player: BasePlayer, camera_config: CameraConfig, settings_servic
 
 
 func _input(event: InputEvent) -> void:
-	if not is_instance_valid(_player) or _player.is_ai_player or not _player.controllable:
+	if not is_instance_valid(_player) or _player.is_ai_player:
+		return
+	if not _player.controllable:
+		if event is InputEventMouseMotion and _player.can_look_while_incapacitated():
+			_apply_incapacitated_look_input(event.relative)
+			get_viewport().set_input_as_handled()
 		return
 	if Input.get_mouse_mode() != Input.MOUSE_MODE_CAPTURED:
 		return
@@ -47,11 +59,9 @@ func _input(event: InputEvent) -> void:
 	if event is not InputEventMouseMotion:
 		return
 
-	var motion := event as InputEventMouseMotion
-	var unified_multiplier := float(_settings_service.get_value("controls/sensitivity", 1.0)) if _settings_service else 1.0
-	var invert_sign := -1.0 if _settings_service and bool(_settings_service.get_value("controls/invert_y", false)) else 1.0
-	var input_yaw := -motion.relative.x * _mouse_sensitivity * unified_multiplier
-	var input_pitch := -motion.relative.y * _mouse_sensitivity * unified_multiplier * invert_sign
+	var look_delta := _mouse_look_delta(event.relative)
+	var input_yaw := look_delta.x
+	var input_pitch := look_delta.y
 	if _free_look_active:
 		_free_yaw_offset += input_yaw
 		_free_pitch_offset = clampf(
@@ -62,6 +72,53 @@ func _input(event: InputEvent) -> void:
 		_clamp_free_yaw_to_body()
 	else:
 		_apply_look_input(input_yaw, input_pitch)
+
+
+func _mouse_look_delta(relative: Vector2) -> Vector2:
+	var multiplier := float(_settings_service.get_value("controls/sensitivity", 1.0)) if _settings_service else 1.0
+	var invert_sign := -1.0 if _settings_service and bool(_settings_service.get_value("controls/invert_y", false)) else 1.0
+	return -relative * Vector2(1.0, invert_sign) * (_mouse_sensitivity * multiplier)
+
+
+func _apply_incapacitated_look_input(relative: Vector2) -> void:
+	var sensitivity := lerpf(0.06, 0.4, _look_consciousness)
+	var target := _incapacitated_look_target + _mouse_look_delta(relative) * sensitivity
+	_incapacitated_look_target = Vector2(
+		clampf(target.x, -INCAPACITATED_YAW_LIMIT, INCAPACITATED_YAW_LIMIT),
+		clampf(target.y, -INCAPACITATED_PITCH_LIMIT, INCAPACITATED_PITCH_LIMIT)
+	)
+
+
+## Camera-local offset. The camera controller applies it to the current ragdoll head pose.
+func get_incapacitated_look_basis(delta: float) -> Basis:
+	if _player.health_system and _player.health_system.vitals:
+		_look_consciousness = lerpf(_look_consciousness,
+			_player.health_system.vitals.consciousness_level, 1.0 - exp(-8.0 * delta))
+	if _player.can_look_while_incapacitated():
+		_incapacitated_look = _incapacitated_look.lerp(
+			_incapacitated_look_target, 1.0 - exp(-INCAPACITATED_LOOK_RESPONSE * delta))
+	else:
+		cancel_incapacitated_look_motion()
+	return Basis(Vector3.UP, _incapacitated_look.x) * Basis(Vector3.RIGHT, _incapacitated_look.y)
+
+
+func cancel_incapacitated_look_motion() -> void:
+	_incapacitated_look_target = _incapacitated_look
+
+
+func reset_incapacitated_look() -> void:
+	_look_consciousness = 1.0
+	_incapacitated_look = Vector2.ZERO
+	_incapacitated_look_target = Vector2.ZERO
+
+
+func steer_ai_view(yaw: float, pitch: float, max_step: float) -> void:
+	if not _ai_look_started:
+		_base_yaw = _player.rotation.y
+		_ai_look_started = true
+	var offset := Vector2(angle_difference(_base_yaw, yaw), pitch - _base_pitch)
+	var input := offset.limit_length(max_step)
+	_apply_look_input(input.x, input.y)
 
 
 func _apply_look_input(yaw: float, pitch: float) -> void:
@@ -148,6 +205,8 @@ func end_free_look() -> void:
 
 
 func get_base_yaw() -> float:
+	if is_instance_valid(_player) and _player.is_ai_player and not _ai_look_started:
+		return _player.rotation.y
 	return _base_yaw
 
 

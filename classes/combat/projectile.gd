@@ -2,6 +2,7 @@ class_name Projectile
 extends RefCounted
 
 const ENVIRONMENT_IMPACT_EFFECT = preload("res://classes/combat/environment_impact_effect.gd")
+const SUPPRESSION := preload("res://classes/combat/projectile_suppression.gd")
 
 # ============================================================
 # 瞬时 hitscan 回退发射器
@@ -37,7 +38,7 @@ static func fire_hitscan(
 	var energy: float = Ballistics.kinetic_energy(mass_kg, velocity)
 
 	# 射线查询（最大 2000m）
-	# mask 含 layer 1（环境）+ layer 2（hitbox/布娃娃骨骼）：
+	# 射线检测环境、移动胶囊、伤害 hitbox 和布娃娃骨骼。
 	# 墙体等环境命中在先时子弹被阻挡，不能隔墙伤人
 	var shot_direction := _apply_random_spread(target_dir.normalized(), spread_degrees)
 	var query := PhysicsRayQueryParameters3D.create(
@@ -55,15 +56,18 @@ static func fire_hitscan(
 		return
 
 	var result := space_state.intersect_ray(query)
+	var collider: Object = result.get("collider", null)
+	var player_node := find_player(collider)
+	var targets := SUPPRESSION.collect_targets(source, world, exclude)
+	SUPPRESSION.record_segment(targets, space_state, origin, result.get("position", query.to), player_node)
+	SUPPRESSION.finish_shot(targets)
 	if result.is_empty():
 		return
 
-	var collider = result.get("collider", null)
 	if not collider:
 		return
 
 	# 向上寻找 BasePlayer；命中环境（墙/地面）时子弹在此终止
-	var player_node := find_player(collider)
 	if not player_node:
 		var surface := BallisticProjectileSystem.get_surface_config(collider)
 		ENVIRONMENT_IMPACT_EFFECT.spawn(

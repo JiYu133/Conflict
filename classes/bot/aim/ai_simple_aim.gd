@@ -11,21 +11,25 @@ extends AIAimProvider
 ## view-to-barrel offset is subtracted from the view command.
 
 ## 最大转向速度（度/秒）。
-@export var turn_speed_degrees: float = 540.0
+@export var turn_speed_degrees: float = 120.0
 ## 枪管与期望方向的夹角小于该值即视为对准。
 @export var ready_tolerance_degrees: float = 2.0
 ## 视线到枪管偏差的平滑系数（每帧）。
 @export_range(0.0, 1.0) var offset_smoothing: float = 0.3
+## Time the aim must remain lined up before the first shot or a correction.
+@export_range(0.0, 1.0) var settle_time: float = 0.12
 
 var _error_yaw := 0.0
 var _needs_roll := true
 var _profile: AIProfile
 var _yaw_offset := 0.0
 var _pitch_offset := 0.0
+var _aligned_time := 0.0
 
 
 func begin_aim(_brain: AIPlayerBrain, _target: BasePlayer) -> void:
 	_needs_roll = true
+	_aligned_time = 0.0
 
 
 func update_aim(brain: AIPlayerBrain, target: BasePlayer, profile: AIProfile, delta: float) -> bool:
@@ -40,15 +44,13 @@ func update_aim(brain: AIPlayerBrain, target: BasePlayer, profile: AIProfile, de
 		_yaw_offset = lerp_angle(_yaw_offset, angle_difference(_yaw(current), _yaw(barrel)), offset_smoothing)
 		_pitch_offset = lerpf(_pitch_offset, _pitch(barrel) - _pitch(current), offset_smoothing)
 	var view_goal := _direction(_yaw(wanted) - _yaw_offset, _pitch(wanted) - _pitch_offset)
-	var angle := current.angle_to(view_goal)
-	var max_step := deg_to_rad(turn_speed_degrees) * delta
-	var next := view_goal
-	if angle > max_step:
-		# Opposite vectors have no slerp plane; turn around the vertical instead.
-		next = current.rotated(Vector3.UP, max_step) if angle > PI - 0.01 else current.slerp(view_goal, max_step / angle)
-	brain.aim_at_direction(next)
-	var pointing := barrel if barrel != Vector3.ZERO else next
-	return rad_to_deg(pointing.angle_to(wanted)) <= ready_tolerance_degrees
+	brain.aim_at_direction(view_goal, delta, turn_speed_degrees)
+	var pointing := barrel if barrel != Vector3.ZERO else current
+	if rad_to_deg(pointing.angle_to(wanted)) > ready_tolerance_degrees:
+		_aligned_time = 0.0
+		return false
+	_aligned_time += delta
+	return _aligned_time >= settle_time
 
 
 func on_shot_fired(_brain: AIPlayerBrain) -> void:

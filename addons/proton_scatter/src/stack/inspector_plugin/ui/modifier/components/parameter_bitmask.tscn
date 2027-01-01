@@ -1,46 +1,45 @@
-[gd_scene load_steps=6 format=3 uid="uid://chondv2lhs4pl"]
+[gd_scene format=3 uid="uid://chondv2lhs4pl"]
 
-[ext_resource type="Script" path="res://addons/proton_scatter/src/stack/inspector_plugin/ui/modifier/components/parameter_bitmask.gd" id="1"]
+[ext_resource type="Script" uid="uid://8a78vicd17l5" path="res://addons/proton_scatter/src/stack/inspector_plugin/ui/modifier/components/parameter_bitmask.gd" id="1"]
 [ext_resource type="PackedScene" uid="uid://cf4lrr5tnlwnw" path="res://addons/proton_scatter/src/stack/inspector_plugin/ui/modifier/components/bitmask_button.tscn" id="2"]
 [ext_resource type="Texture2D" uid="uid://n66mufjib4ds" path="res://addons/proton_scatter/icons/menu.svg" id="3"]
 [ext_resource type="Texture2D" uid="uid://bosx22dy64f11" path="res://addons/proton_scatter/icons/clear.svg" id="4"]
 [ext_resource type="Texture2D" uid="uid://uytbptu3a34s" path="res://addons/proton_scatter/icons/select_all.svg" id="4_h30jm"]
 
-[node name="parameter_bitmask" type="VBoxContainer"]
+[node name="parameter_bitmask" type="VBoxContainer" unique_id=368431595]
 anchors_preset = 10
 anchor_right = 1.0
 offset_bottom = 178.0
 script = ExtResource("1")
 
-[node name="Label" type="Label" parent="."]
+[node name="Label" type="Label" parent="." unique_id=1674371412]
 layout_mode = 2
 text = "Parameter name"
 
-[node name="MarginContainer" type="MarginContainer" parent="."]
+[node name="MarginContainer" type="MarginContainer" parent="." unique_id=301814994]
 layout_mode = 2
 
-[node name="HBoxContainer" type="HBoxContainer" parent="MarginContainer"]
+[node name="HBoxContainer" type="HBoxContainer" parent="MarginContainer" unique_id=419113387]
 layout_mode = 2
 alignment = 2
 
-[node name="MenuButton" type="MenuButton" parent="MarginContainer/HBoxContainer"]
+[node name="MenuButton" type="MenuButton" parent="MarginContainer/HBoxContainer" unique_id=699963672]
 unique_name_in_owner = true
 layout_mode = 2
 icon = ExtResource("3")
 item_count = 39
-popup/item_0/text = "Layer 1"
+popup/item_0/text = "World"
 popup/item_0/checkable = 1
 popup/item_0/id = 31
-popup/item_1/text = "Layer 2"
+popup/item_1/text = "Character"
 popup/item_1/checkable = 1
 popup/item_1/id = 30
-popup/item_2/text = "Layer 3"
+popup/item_2/text = "DroppedWeapon"
 popup/item_2/checkable = 1
 popup/item_2/id = 29
-popup/item_3/text = "Layer 4"
+popup/item_3/text = "ShellCasing"
 popup/item_3/checkable = 1
 popup/item_3/id = 28
-popup/item_4/text = ""
 popup/item_4/id = 104
 popup/item_4/separator = true
 popup/item_5/text = "Layer 5"
@@ -55,7 +54,6 @@ popup/item_7/id = 25
 popup/item_8/text = "Layer 8"
 popup/item_8/checkable = 1
 popup/item_8/id = 24
-popup/item_9/text = ""
 popup/item_9/id = 108
 popup/item_9/separator = true
 popup/item_10/text = "Layer 9"
@@ -70,7 +68,6 @@ popup/item_12/id = 21
 popup/item_13/text = "Layer 12"
 popup/item_13/checkable = 1
 popup/item_13/id = 20
-popup/item_14/text = ""
 popup/item_14/id = 112
 popup/item_14/separator = true
 popup/item_15/text = "Layer 13"
@@ -85,7 +82,6 @@ popup/item_17/id = 17
 popup/item_18/text = "Layer 16"
 popup/item_18/checkable = 1
 popup/item_18/id = 16
-popup/item_19/text = ""
 popup/item_19/id = 116
 popup/item_19/separator = true
 popup/item_20/text = "Layer 17"
@@ -100,7 +96,6 @@ popup/item_22/id = 13
 popup/item_23/text = "Layer 20"
 popup/item_23/checkable = 1
 popup/item_23/id = 12
-popup/item_24/text = ""
 popup/item_24/id = 120
 popup/item_24/separator = true
 popup/item_25/text = "Layer 21"
@@ -115,7 +110,6 @@ popup/item_27/id = 9
 popup/item_28/text = "Layer 24"
 popup/item_28/checkable = 1
 popup/item_28/id = 8
-popup/item_29/text = ""
 popup/item_29/id = 124
 popup/item_29/separator = true
 popup/item_30/text = "Layer 25"
@@ -130,7 +124,6 @@ popup/item_32/id = 5
 popup/item_33/text = "Layer 28"
 popup/item_33/checkable = 1
 popup/item_33/id = 4
-popup/item_34/text = ""
 popup/item_34/id = 128
 popup/item_34/separator = true
 popup/item_35/text = "Layer 29"
@@ -146,177 +139,177 @@ popup/item_38/text = "Layer 32"
 popup/item_38/checkable = 1
 popup/item_38/id = 0
 
-[node name="VBoxContainer" type="VBoxContainer" parent="MarginContainer/HBoxContainer"]
+[node name="VBoxContainer" type="VBoxContainer" parent="MarginContainer/HBoxContainer" unique_id=26124641]
 layout_mode = 2
 
-[node name="HBoxContainer" type="HBoxContainer" parent="MarginContainer/HBoxContainer/VBoxContainer"]
+[node name="HBoxContainer" type="HBoxContainer" parent="MarginContainer/HBoxContainer/VBoxContainer" unique_id=106255148]
 layout_mode = 2
 
-[node name="GridContainer1" type="GridContainer" parent="MarginContainer/HBoxContainer/VBoxContainer/HBoxContainer"]
+[node name="GridContainer1" type="GridContainer" parent="MarginContainer/HBoxContainer/VBoxContainer/HBoxContainer" unique_id=928342947]
 unique_name_in_owner = true
 layout_mode = 2
 columns = 4
 
-[node name="Button1" parent="MarginContainer/HBoxContainer/VBoxContainer/HBoxContainer/GridContainer1" instance=ExtResource("2")]
+[node name="Button1" parent="MarginContainer/HBoxContainer/VBoxContainer/HBoxContainer/GridContainer1" unique_id=861411488 instance=ExtResource("2")]
 layout_mode = 2
 text = "1"
 
-[node name="Button2" parent="MarginContainer/HBoxContainer/VBoxContainer/HBoxContainer/GridContainer1" instance=ExtResource("2")]
+[node name="Button2" parent="MarginContainer/HBoxContainer/VBoxContainer/HBoxContainer/GridContainer1" unique_id=1705007328 instance=ExtResource("2")]
 layout_mode = 2
 text = "2"
 
-[node name="Button3" parent="MarginContainer/HBoxContainer/VBoxContainer/HBoxContainer/GridContainer1" instance=ExtResource("2")]
+[node name="Button3" parent="MarginContainer/HBoxContainer/VBoxContainer/HBoxContainer/GridContainer1" unique_id=1657280404 instance=ExtResource("2")]
 layout_mode = 2
 text = "3"
 
-[node name="Button4" parent="MarginContainer/HBoxContainer/VBoxContainer/HBoxContainer/GridContainer1" instance=ExtResource("2")]
+[node name="Button4" parent="MarginContainer/HBoxContainer/VBoxContainer/HBoxContainer/GridContainer1" unique_id=1105052302 instance=ExtResource("2")]
 layout_mode = 2
 text = "4"
 
-[node name="Button5" parent="MarginContainer/HBoxContainer/VBoxContainer/HBoxContainer/GridContainer1" instance=ExtResource("2")]
+[node name="Button5" parent="MarginContainer/HBoxContainer/VBoxContainer/HBoxContainer/GridContainer1" unique_id=1744224224 instance=ExtResource("2")]
 layout_mode = 2
 text = "5"
 
-[node name="Button6" parent="MarginContainer/HBoxContainer/VBoxContainer/HBoxContainer/GridContainer1" instance=ExtResource("2")]
+[node name="Button6" parent="MarginContainer/HBoxContainer/VBoxContainer/HBoxContainer/GridContainer1" unique_id=2073669998 instance=ExtResource("2")]
 layout_mode = 2
 text = "6"
 
-[node name="Button7" parent="MarginContainer/HBoxContainer/VBoxContainer/HBoxContainer/GridContainer1" instance=ExtResource("2")]
+[node name="Button7" parent="MarginContainer/HBoxContainer/VBoxContainer/HBoxContainer/GridContainer1" unique_id=765805897 instance=ExtResource("2")]
 layout_mode = 2
 text = "7"
 
-[node name="Button8" parent="MarginContainer/HBoxContainer/VBoxContainer/HBoxContainer/GridContainer1" instance=ExtResource("2")]
+[node name="Button8" parent="MarginContainer/HBoxContainer/VBoxContainer/HBoxContainer/GridContainer1" unique_id=910959843 instance=ExtResource("2")]
 layout_mode = 2
 text = "8"
 
-[node name="VSeparator" type="VSeparator" parent="MarginContainer/HBoxContainer/VBoxContainer/HBoxContainer"]
+[node name="VSeparator" type="VSeparator" parent="MarginContainer/HBoxContainer/VBoxContainer/HBoxContainer" unique_id=57158788]
 layout_mode = 2
 
-[node name="GridContainer2" type="GridContainer" parent="MarginContainer/HBoxContainer/VBoxContainer/HBoxContainer"]
+[node name="GridContainer2" type="GridContainer" parent="MarginContainer/HBoxContainer/VBoxContainer/HBoxContainer" unique_id=1646849367]
 unique_name_in_owner = true
 layout_mode = 2
 columns = 4
 
-[node name="Button9" parent="MarginContainer/HBoxContainer/VBoxContainer/HBoxContainer/GridContainer2" instance=ExtResource("2")]
+[node name="Button9" parent="MarginContainer/HBoxContainer/VBoxContainer/HBoxContainer/GridContainer2" unique_id=1301946267 instance=ExtResource("2")]
 layout_mode = 2
 text = "9"
 
-[node name="Button10" parent="MarginContainer/HBoxContainer/VBoxContainer/HBoxContainer/GridContainer2" instance=ExtResource("2")]
+[node name="Button10" parent="MarginContainer/HBoxContainer/VBoxContainer/HBoxContainer/GridContainer2" unique_id=2092386008 instance=ExtResource("2")]
 layout_mode = 2
 text = "10"
 
-[node name="Button11" parent="MarginContainer/HBoxContainer/VBoxContainer/HBoxContainer/GridContainer2" instance=ExtResource("2")]
+[node name="Button11" parent="MarginContainer/HBoxContainer/VBoxContainer/HBoxContainer/GridContainer2" unique_id=1674888708 instance=ExtResource("2")]
 layout_mode = 2
 text = "11"
 
-[node name="Button12" parent="MarginContainer/HBoxContainer/VBoxContainer/HBoxContainer/GridContainer2" instance=ExtResource("2")]
+[node name="Button12" parent="MarginContainer/HBoxContainer/VBoxContainer/HBoxContainer/GridContainer2" unique_id=1002156004 instance=ExtResource("2")]
 layout_mode = 2
 text = "12"
 
-[node name="Button13" parent="MarginContainer/HBoxContainer/VBoxContainer/HBoxContainer/GridContainer2" instance=ExtResource("2")]
+[node name="Button13" parent="MarginContainer/HBoxContainer/VBoxContainer/HBoxContainer/GridContainer2" unique_id=1450715893 instance=ExtResource("2")]
 layout_mode = 2
 text = "13"
 
-[node name="Button14" parent="MarginContainer/HBoxContainer/VBoxContainer/HBoxContainer/GridContainer2" instance=ExtResource("2")]
+[node name="Button14" parent="MarginContainer/HBoxContainer/VBoxContainer/HBoxContainer/GridContainer2" unique_id=1211661295 instance=ExtResource("2")]
 layout_mode = 2
 text = "14"
 
-[node name="Button15" parent="MarginContainer/HBoxContainer/VBoxContainer/HBoxContainer/GridContainer2" instance=ExtResource("2")]
+[node name="Button15" parent="MarginContainer/HBoxContainer/VBoxContainer/HBoxContainer/GridContainer2" unique_id=485792093 instance=ExtResource("2")]
 layout_mode = 2
 text = "15"
 
-[node name="Button16" parent="MarginContainer/HBoxContainer/VBoxContainer/HBoxContainer/GridContainer2" instance=ExtResource("2")]
+[node name="Button16" parent="MarginContainer/HBoxContainer/VBoxContainer/HBoxContainer/GridContainer2" unique_id=1371612473 instance=ExtResource("2")]
 layout_mode = 2
 text = "16"
 
-[node name="HSeparator" type="HSeparator" parent="MarginContainer/HBoxContainer/VBoxContainer"]
+[node name="HSeparator" type="HSeparator" parent="MarginContainer/HBoxContainer/VBoxContainer" unique_id=1754741015]
 layout_mode = 2
 
-[node name="HBoxContainer2" type="HBoxContainer" parent="MarginContainer/HBoxContainer/VBoxContainer"]
+[node name="HBoxContainer2" type="HBoxContainer" parent="MarginContainer/HBoxContainer/VBoxContainer" unique_id=1453964310]
 layout_mode = 2
 
-[node name="GridContainer3" type="GridContainer" parent="MarginContainer/HBoxContainer/VBoxContainer/HBoxContainer2"]
+[node name="GridContainer3" type="GridContainer" parent="MarginContainer/HBoxContainer/VBoxContainer/HBoxContainer2" unique_id=849085747]
 unique_name_in_owner = true
 layout_mode = 2
 columns = 4
 
-[node name="Button17" parent="MarginContainer/HBoxContainer/VBoxContainer/HBoxContainer2/GridContainer3" instance=ExtResource("2")]
+[node name="Button17" parent="MarginContainer/HBoxContainer/VBoxContainer/HBoxContainer2/GridContainer3" unique_id=1927545987 instance=ExtResource("2")]
 layout_mode = 2
 text = "17"
 
-[node name="Button18" parent="MarginContainer/HBoxContainer/VBoxContainer/HBoxContainer2/GridContainer3" instance=ExtResource("2")]
+[node name="Button18" parent="MarginContainer/HBoxContainer/VBoxContainer/HBoxContainer2/GridContainer3" unique_id=158636524 instance=ExtResource("2")]
 layout_mode = 2
 text = "18"
 
-[node name="Button19" parent="MarginContainer/HBoxContainer/VBoxContainer/HBoxContainer2/GridContainer3" instance=ExtResource("2")]
+[node name="Button19" parent="MarginContainer/HBoxContainer/VBoxContainer/HBoxContainer2/GridContainer3" unique_id=32529170 instance=ExtResource("2")]
 layout_mode = 2
 text = "19"
 
-[node name="Button20" parent="MarginContainer/HBoxContainer/VBoxContainer/HBoxContainer2/GridContainer3" instance=ExtResource("2")]
+[node name="Button20" parent="MarginContainer/HBoxContainer/VBoxContainer/HBoxContainer2/GridContainer3" unique_id=1410255191 instance=ExtResource("2")]
 layout_mode = 2
 text = "20"
 
-[node name="Button21" parent="MarginContainer/HBoxContainer/VBoxContainer/HBoxContainer2/GridContainer3" instance=ExtResource("2")]
+[node name="Button21" parent="MarginContainer/HBoxContainer/VBoxContainer/HBoxContainer2/GridContainer3" unique_id=238336769 instance=ExtResource("2")]
 layout_mode = 2
 text = "21"
 
-[node name="Button22" parent="MarginContainer/HBoxContainer/VBoxContainer/HBoxContainer2/GridContainer3" instance=ExtResource("2")]
+[node name="Button22" parent="MarginContainer/HBoxContainer/VBoxContainer/HBoxContainer2/GridContainer3" unique_id=649685196 instance=ExtResource("2")]
 layout_mode = 2
 text = "22"
 
-[node name="Button23" parent="MarginContainer/HBoxContainer/VBoxContainer/HBoxContainer2/GridContainer3" instance=ExtResource("2")]
+[node name="Button23" parent="MarginContainer/HBoxContainer/VBoxContainer/HBoxContainer2/GridContainer3" unique_id=702882673 instance=ExtResource("2")]
 layout_mode = 2
 text = "23"
 
-[node name="Button24" parent="MarginContainer/HBoxContainer/VBoxContainer/HBoxContainer2/GridContainer3" instance=ExtResource("2")]
+[node name="Button24" parent="MarginContainer/HBoxContainer/VBoxContainer/HBoxContainer2/GridContainer3" unique_id=1683837785 instance=ExtResource("2")]
 layout_mode = 2
 text = "24"
 
-[node name="VSeparator2" type="VSeparator" parent="MarginContainer/HBoxContainer/VBoxContainer/HBoxContainer2"]
+[node name="VSeparator2" type="VSeparator" parent="MarginContainer/HBoxContainer/VBoxContainer/HBoxContainer2" unique_id=1584295809]
 layout_mode = 2
 
-[node name="GridContainer4" type="GridContainer" parent="MarginContainer/HBoxContainer/VBoxContainer/HBoxContainer2"]
+[node name="GridContainer4" type="GridContainer" parent="MarginContainer/HBoxContainer/VBoxContainer/HBoxContainer2" unique_id=1693591576]
 unique_name_in_owner = true
 layout_mode = 2
 columns = 4
 
-[node name="Button25" parent="MarginContainer/HBoxContainer/VBoxContainer/HBoxContainer2/GridContainer4" instance=ExtResource("2")]
+[node name="Button25" parent="MarginContainer/HBoxContainer/VBoxContainer/HBoxContainer2/GridContainer4" unique_id=339039653 instance=ExtResource("2")]
 layout_mode = 2
 text = "25"
 
-[node name="Button26" parent="MarginContainer/HBoxContainer/VBoxContainer/HBoxContainer2/GridContainer4" instance=ExtResource("2")]
+[node name="Button26" parent="MarginContainer/HBoxContainer/VBoxContainer/HBoxContainer2/GridContainer4" unique_id=763476572 instance=ExtResource("2")]
 layout_mode = 2
 text = "26"
 
-[node name="Button27" parent="MarginContainer/HBoxContainer/VBoxContainer/HBoxContainer2/GridContainer4" instance=ExtResource("2")]
+[node name="Button27" parent="MarginContainer/HBoxContainer/VBoxContainer/HBoxContainer2/GridContainer4" unique_id=2018571570 instance=ExtResource("2")]
 layout_mode = 2
 text = "27"
 
-[node name="Button28" parent="MarginContainer/HBoxContainer/VBoxContainer/HBoxContainer2/GridContainer4" instance=ExtResource("2")]
+[node name="Button28" parent="MarginContainer/HBoxContainer/VBoxContainer/HBoxContainer2/GridContainer4" unique_id=387280707 instance=ExtResource("2")]
 layout_mode = 2
 text = "28"
 
-[node name="Button29" parent="MarginContainer/HBoxContainer/VBoxContainer/HBoxContainer2/GridContainer4" instance=ExtResource("2")]
+[node name="Button29" parent="MarginContainer/HBoxContainer/VBoxContainer/HBoxContainer2/GridContainer4" unique_id=850935581 instance=ExtResource("2")]
 layout_mode = 2
 text = "29"
 
-[node name="Button30" parent="MarginContainer/HBoxContainer/VBoxContainer/HBoxContainer2/GridContainer4" instance=ExtResource("2")]
+[node name="Button30" parent="MarginContainer/HBoxContainer/VBoxContainer/HBoxContainer2/GridContainer4" unique_id=614951543 instance=ExtResource("2")]
 layout_mode = 2
 text = "30"
 
-[node name="Button31" parent="MarginContainer/HBoxContainer/VBoxContainer/HBoxContainer2/GridContainer4" instance=ExtResource("2")]
+[node name="Button31" parent="MarginContainer/HBoxContainer/VBoxContainer/HBoxContainer2/GridContainer4" unique_id=1013158023 instance=ExtResource("2")]
 layout_mode = 2
 text = "31"
 
-[node name="Button32" parent="MarginContainer/HBoxContainer/VBoxContainer/HBoxContainer2/GridContainer4" instance=ExtResource("2")]
+[node name="Button32" parent="MarginContainer/HBoxContainer/VBoxContainer/HBoxContainer2/GridContainer4" unique_id=1091497567 instance=ExtResource("2")]
 layout_mode = 2
 text = "32"
 
-[node name="VBoxContainer2" type="VBoxContainer" parent="MarginContainer/HBoxContainer"]
+[node name="VBoxContainer2" type="VBoxContainer" parent="MarginContainer/HBoxContainer" unique_id=1785615150]
 layout_mode = 2
 alignment = 1
 
-[node name="EnableAll" type="Button" parent="MarginContainer/HBoxContainer/VBoxContainer2"]
+[node name="EnableAll" type="Button" parent="MarginContainer/HBoxContainer/VBoxContainer2" unique_id=1445990792]
 layout_mode = 2
 size_flags_vertical = 3
 focus_mode = 0
@@ -324,7 +317,7 @@ icon = ExtResource("4_h30jm")
 flat = true
 expand_icon = true
 
-[node name="ClearButton" type="Button" parent="MarginContainer/HBoxContainer/VBoxContainer2"]
+[node name="ClearButton" type="Button" parent="MarginContainer/HBoxContainer/VBoxContainer2" unique_id=210956791]
 layout_mode = 2
 size_flags_vertical = 3
 focus_mode = 0

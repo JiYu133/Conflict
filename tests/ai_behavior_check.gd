@@ -11,8 +11,8 @@ const AIM_TASK := "res://classes/bot/limbo/tasks/aim_at_target.gd"
 
 
 class NeverReadyAim extends AIAimProvider:
-	func update_aim(brain: AIPlayerBrain, target: BasePlayer, _profile: AIProfile, _delta: float) -> bool:
-		brain.face(brain.get_target_aim_point(target))
+	func update_aim(brain: AIPlayerBrain, target: BasePlayer, _profile: AIProfile, delta: float) -> bool:
+		brain.face(brain.get_target_aim_point(target), delta)
 		return false
 
 
@@ -63,9 +63,25 @@ func _run() -> void:
 		return
 	if not _check(_ammo(shooter) == ammo_before, "no shot while the aim provider is not ready"):
 		return
+	if not _check(shooter.weapon_manager.is_aiming and shooter_brain.is_aim_pose_ready(), "bot raises the weapon before the first shot"):
+		return
+	var squad := shooter_brain.squad
+	var original_objective := squad.objective_position
+	squad.objective_position = shooter.global_position - shooter.global_basis.z * 8.0
+	squad.blackboard.issue_command(AIBlackboard.SquadCommand.MOVE_TO_OBJECTIVE, null, squad.objective_position)
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+	if not _check(shooter_brain.activity == "Follow Squad Command" and shooter.movement_controller.is_ai_input_active() \
+			and not shooter.weapon_manager.is_aiming and not shooter.weapon_manager.current_weapon.trigger_held,
+			"ordered move interrupts aim and keeps the new move input on the first tick"):
+		return
+	squad.blackboard.clear_command()
+	squad.objective_position = original_objective
 	var default_config := AIConfig.new()
 	default_config.behavior_tree = load(DEFAULT_TREE)
 	shooter_brain.apply_config(default_config)
+	if not _check(shooter_brain.is_action_state_clean(), "branch interruption clears movement, aim and trigger state"):
+		return
 	await _simulate([shooter_brain], 180)
 	var contract_shots := ammo_before - _ammo(shooter)
 	if not _check(contract_shots > 0, "default aim fires once lined up"):
@@ -112,6 +128,54 @@ func _run() -> void:
 		MedicalEnums.HealthState.keys()[hunter.health_system.get_state()],
 		MedicalEnums.HealthState.keys()[guard.health_system.get_state()]])
 	get_tree().quit(0)
+
+
+func _check_attack_decision(config: AIConfig) -> bool:
+	var bot := await _spawn("Responder", BasePlayer.Faction.UA, Vector3(60, 1, -40), 0.0)
+	var attacker := await _spawn("HitSource", BasePlayer.Faction.RU, Vector3(60, 1, -30), PI)
+	if not bot or not attacker:
+		return false
+	var brain := _make_brain(bot, bot.global_position, config)
+	await _simulate([brain], 3)
+	if not _check(brain.target == null, "the attacker starts behind the bot's view"):
+		return false
+	var hit := DamageInfo.new()
+	hit.amount = 80.0
+	hit.direction = Vector3.FORWARD
+	hit.source = attacker.weapon_manager.current_weapon
+	bot.health_system.apply_damage(hit)
+	var seen := await _simulate([brain], 150)
+	if not _check(brain.target == attacker and _started(seen[0], "Aim At"),
+			"a valid damage source behind the bot initiates the normal engagement branch"):
+		return false
+
+	# A hit without an identifiable attacker should move the bot, not give it
+	# a target from information it never received.
+	var start := bot.global_position
+	hit.source = null
+	bot.health_system.apply_damage(hit)
+	seen = await _simulate([brain], 130)
+	if not _check(_started(seen[0], "Move To $hit_fallback_position"),
+			"unknown damage source selects individual fallback"):
+		return false
+	if not _check((bot.global_position - start).dot(hit.direction) > 1.0
+			and not brain.squad.blackboard.retreat_order, "fallback moves the bot without ordering the squad to retreat"):
+		return false
+	brain.set_ai_active(false)
+	brain.set_ai_active(true)
+	bot.health_system.debug_set_blood_pct(0.5)
+	if not _check(bot.health_system.get_state() == MedicalEnums.HealthState.CRITICAL,
+			"critical-injury fixture remains conscious"):
+		return false
+	hit.source = attacker.weapon_manager.current_weapon
+	hit.direction = (bot.global_position - attacker.global_position).normalized()
+	bot.health_system.apply_damage(hit)
+	seen = await _simulate([brain], 4)
+	if not _check(_started(seen[0], "Move To $hit_fallback_position") and brain.can_see(attacker),
+			"a critical bot falls back even when the attacker is visible"):
+		return false
+	brain.shutdown()
+	return true
 
 
 func _spawn(bot_name: String, faction: BasePlayer.Faction, position: Vector3, yaw: float) -> AIPlayer:

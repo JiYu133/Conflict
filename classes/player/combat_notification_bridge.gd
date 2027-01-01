@@ -95,6 +95,8 @@ func _on_bone_fractured(part: MedicalEnums.BodyPartId, _structure_id: StringName
 func _on_state_changed(new_state: MedicalEnums.HealthState) -> void:
 	if not _notif_manager or not _lib:
 		return
+	if new_state != MedicalEnums.HealthState.UNCONSCIOUS and _lib.unconscious:
+		_notif_manager.dismiss_notification(_lib.unconscious.notification_id)
 	match new_state:
 		MedicalEnums.HealthState.CRITICAL:
 			_show_entry(_lib.critical)
@@ -106,8 +108,6 @@ func _on_state_changed(new_state: MedicalEnums.HealthState) -> void:
 		MedicalEnums.HealthState.HEALTHY:
 			if _lib.critical:
 				_notif_manager.dismiss_notification(_lib.critical.notification_id)
-			if _lib.unconscious:
-				_notif_manager.dismiss_notification(_lib.unconscious.notification_id)
 
 
 func _on_player_died() -> void:

@@ -41,9 +41,8 @@ extends Resource
 
 # 碰撞层 ─────────────────────────────────────────────────
 @export_group("碰撞层")
-## 布娃娃骨骼碰撞层 / Physics layer for ragdoll bones
-@export_flags_3d_physics var ragdoll_collision_layer: int = PhysicsLayers.CHARACTER
-## 布娃娃默认与环境、其他角色及掉落武器碰撞，但不接触弹壳或未来新增层。
+## 布娃娃使用专有 Ragdoll 层。默认与环境、其他布娃娃及掉落武器碰撞。
+## 不与活角色的移动胶囊或弹壳产生接触。
 ## 相邻骨骼通过 collision exception 避免互相弹飞。
 @export_flags_3d_physics var ragdoll_collision_mask: int = PhysicsLayers.RAGDOLL_DEFAULT_MASK
 

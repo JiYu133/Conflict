@@ -4,6 +4,7 @@ const SETTINGS_SERVICE_SCRIPT := preload("res://classes/services/settings_servic
 const SETTINGS_MENU_SCRIPT := preload("res://classes/ui/settings/settings_menu.gd")
 const CREDITS_SCENE := preload("res://assets/credits.tscn")
 const GAME_SCENE := "res://assets/map/TestMap.tscn"
+const MAP_RESOURCE_PROGRESS := 85.0
 const BATTLE_IMAGE := preload("res://assets/map/previews/avdiivka_history.jpg")
 const BATTLE_BRIEFING_PATH := "res://assets/map/briefings/avdiivka.txt"
 const LOADING_BRIEFINGS := [
@@ -130,7 +131,7 @@ func _start_game() -> void:
 	while true:
 		var progress := [0.0]
 		var load_status := ResourceLoader.load_threaded_get_status(GAME_SCENE, progress)
-		loading_screen.set_progress(progress[0] * 100.0)
+		loading_screen.set_progress(progress[0] * MAP_RESOURCE_PROGRESS)
 		match load_status:
 			ResourceLoader.THREAD_LOAD_LOADED:
 				var packed_scene := ResourceLoader.load_threaded_get(GAME_SCENE) as PackedScene
@@ -142,16 +143,23 @@ func _start_game() -> void:
 					loading_screen.show_error("场景资源无效")
 					_transitioning = false
 					return
+				loading_screen.set_progress(MAP_RESOURCE_PROGRESS)
+				loading_screen.set_loading_status("正在准备地形和草地...")
 				prepared_map.hide()
 				get_tree().root.add_child(prepared_map)
 				prepared_map.hold_for_deployment()
-				await get_tree().process_frame
+				var grass_error := await prepared_map.wait_for_grass()
+				if grass_error != OK:
+					prepared_map.queue_free()
+					loading_screen.show_error("草地生成超时" if grass_error == ERR_TIMEOUT else "草地生成失败")
+					_transitioning = false
+					return
 				await get_tree().process_frame
 				loading_screen.show_ready(BATTLE_BRIEFING_PATH, BATTLE_IMAGE)
 				await loading_screen.deploy_requested
-				get_tree().root.remove_child(prepared_map)
-				prepared_map.arm_deployment_activation()
-				get_tree().change_scene_to_node(prepared_map)
+				get_tree().current_scene = prepared_map
+				queue_free()
+				prepared_map.activate_deployment()
 				return
 			ResourceLoader.THREAD_LOAD_FAILED, ResourceLoader.THREAD_LOAD_INVALID_RESOURCE:
 				loading_screen.show_error("场景加载失败")

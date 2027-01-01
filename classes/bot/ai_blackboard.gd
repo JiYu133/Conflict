@@ -1,8 +1,14 @@
 class_name AIBlackboard
 extends RefCounted
 
-## Local, single-player squad information store. It deliberately contains no
+## Shared, squad-scoped information store. It deliberately contains no
 ## networking code; all tactical communication stays inside this encounter.
+##
+## This is not LimboAI's per-agent Blackboard. LimboAI blackboards contain
+## derived decision flags for one bot; this object contains only information
+## that may be shared by squad members. Writers publish through the methods
+## below, readers use the fields/getters, and stale enemy reports are expired
+## without discarding last_visible_enemy_position.
 
 signal information_published(kind: String, payload: Dictionary)
 
@@ -55,6 +61,13 @@ func issue_command(command: SquadCommand, source: BasePlayer, position: Vector3,
 	})
 
 
+func clear_command() -> void:
+	squad_command = SquadCommand.NONE
+	command_source = null
+	command_position = Vector3.ZERO
+	command_timestamp = -INF
+
+
 static func command_name(command: SquadCommand) -> String:
 	match command:
 		SquadCommand.FOLLOW_PLAYER: return "follow_player"
@@ -75,11 +88,30 @@ func has_fresh_enemy(now: float, stale_time: float) -> bool:
 	return enemy_confidence > 0.1 and now - enemy_timestamp <= stale_time
 
 
+## Expires only the shared actor/confidence. The last visible position remains
+## available for a search task and for debugging. A forced expiry is used when
+## the owning bot completes its local search timeout.
+func expire_enemy(now: float, stale_time: float, force := false) -> bool:
+	if not force and has_fresh_enemy(now, stale_time):
+		return false
+	if enemy_actor == null and enemy_confidence <= 0.0:
+		return false
+	enemy_actor = null
+	enemy_confidence = 0.0
+	return true
+
+
 func issue_retreat(reason: String, rally: Vector3, source: BasePlayer = null, now: float = 0.0) -> void:
 	retreat_order = true
 	retreat_reason = reason
 	rally_position = rally
 	_publish("retreat_order", {"source": source, "reason": reason, "rally": rally, "timestamp": now, "priority": 100})
+
+
+func clear_retreat() -> void:
+	retreat_order = false
+	retreat_reason = ""
+	rally_position = Vector3.ZERO
 
 
 func _publish(kind: String, payload: Dictionary) -> void:

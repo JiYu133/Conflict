@@ -30,6 +30,7 @@ const META_RAIL_BASE_Z := "_rail_base_z"
 const META_RAIL_OFFSET := "_rail_offset"
 
 var parent_weapon: BaseWeapon
+var _weapon_root: Node
 var _slots: Dictionary = {}  # {String: AttachmentSlot}
 
 # 数值缓存（attachments_changed 时重建）
@@ -47,21 +48,24 @@ var _cache_fov: float = -1.0
 
 func initialize(weapon: BaseWeapon, weapon_root: Node) -> void:
 	parent_weapon = weapon
-	_scan_slots(weapon_root)
+	_weapon_root = weapon_root
+	_scan_slots(weapon_root, _slots)
 	attachments_changed.connect(_rebuild_cache)
 	GlobalLogger.debug("AttachmentMgr", "找到 %d 个挂载点" % _slots.size())
 
 
-func _scan_slots(root: Node) -> void:
+func _scan_slots(root: Node, slots: Dictionary, skipped: Array[BaseAttachment] = []) -> void:
 	for child in root.get_children():
+		if child is BaseAttachment and skipped.has(child):
+			continue
 		if child is AttachmentSlot:
 			var key: String = child.get_slot_key()
-			if _slots.has(key):
+			if slots.has(key):
 				push_warning("[AttachmentMgr] 挂载点名称重复，已忽略后者: %s" % key)
 			else:
-				_slots[key] = child
+				slots[key] = child
 		if child.get_child_count() > 0:
-			_scan_slots(child)
+			_scan_slots(child, slots, skipped)
 
 
 # ──────────────────────────── 公开接口 ────────────────────────────
@@ -84,7 +88,7 @@ func equip_to_slot(attachment: BaseAttachment, slot_name: String) -> bool:
 		attachment.parent_weapon = parent_weapon
 		_place_attachment(attachment, slot)
 		# 配件自身可能带有子槽位（如机匣盖带导轨槽），装上后扫描新增槽位
-		_scan_slots(attachment)
+		_scan_slots(attachment, _slots)
 		attachment_equipped.emit(slot, attachment)
 		attachments_changed.emit()
 	return ok
@@ -105,6 +109,104 @@ func detach_from_slot(slot_name: String) -> BaseAttachment:
 		attachment_detached.emit(slot, att)
 		attachments_changed.emit()
 	return att
+
+
+## Validate the final slot tree before changing live mounts or weapon state.
+## Draft entries for slots hidden by a removed parent are left out of the loadout.
+func apply_loadout(configs: Dictionary, offsets: Dictionary) -> String:
+	for key in offsets:
+		var offset = offsets[key]
+		if not (key is String or key is StringName) or not (offset is float or offset is int) or not is_finite(float(offset)):
+			return "无效的导轨偏移：%s" % str(key)
+	var planned_slots: Dictionary = {}
+	var planned_attachments: Dictionary = {}
+	var created: Array[BaseAttachment] = []
+	var error := _plan_loadout(configs, planned_slots, planned_attachments, created)
+	if not error.is_empty():
+		for attachment in created:
+			attachment.free()
+		return error
+	_commit_loadout(planned_slots, planned_attachments, offsets)
+	return ""
+
+
+func _plan_loadout(configs: Dictionary, slots: Dictionary, attachments: Dictionary, created: Array[BaseAttachment]) -> String:
+	var installed := get_all_attachments()
+	_scan_slots(_weapon_root, slots, installed)
+	var slot_names := slots.keys()
+	var index := 0
+	var occupied_types: Dictionary = {}
+	while index < slot_names.size():
+		var key: String = slot_names[index]
+		index += 1
+		var slot: AttachmentSlot = slots[key]
+		var requested = configs.get(key)
+		if requested != null and not requested is AttachmentConfig:
+			return "无效的配件配置：%s" % key
+		var cfg := requested as AttachmentConfig
+		if not cfg:
+			if slot.is_core():
+				return "缺少核心配件：%s" % key
+			continue
+		if not slot.can_accept_attachment(cfg):
+			return "配件 %s 无法装入 %s" % [cfg.attachment_name, key]
+		var attachment := slot.current_attachment
+		if not attachment or attachment.config != cfg:
+			attachment = AttachmentFactory.create(cfg, parent_weapon)
+			if not attachment:
+				return "无法加载配件：%s" % cfg.attachment_name
+			created.append(attachment)
+		attachments[key] = attachment
+		occupied_types[slot.slot_type] = int(occupied_types.get(slot.slot_type, 0)) + 1
+		_scan_slots(attachment, slots, installed)
+		if slots.size() != slot_names.size():
+			slot_names = slots.keys()
+
+	for key in attachments:
+		var attachment: BaseAttachment = attachments[key]
+		var slot: AttachmentSlot = slots[key]
+		for required_type in attachment.config.required_slots:
+			var own_slot := int(required_type == slot.slot_type)
+			if int(occupied_types.get(required_type, 0)) <= own_slot:
+				return "配件 %s 缺少前置槽位 %s" % [attachment.config.attachment_name, AttachmentSlot.SlotType.keys()[required_type]]
+	return ""
+
+
+func _commit_loadout(slots: Dictionary, attachments: Dictionary, offsets: Dictionary) -> void:
+	var detached: Dictionary = {}
+	var equipped: Dictionary = {}
+	var previous_slots := get_slots()
+	previous_slots.reverse()
+	for slot in previous_slots:
+		var key := slot.get_slot_key()
+		var attachment := slot.current_attachment
+		if not attachment or (slots.get(key) == slot and attachments.get(key) == attachment):
+			continue
+		slot.detach()
+		if attachment.get_parent():
+			attachment.get_parent().remove_child(attachment)
+		detached[slot] = attachment
+
+	_slots = slots
+	for key in attachments:
+		var slot: AttachmentSlot = slots[key]
+		var attachment: BaseAttachment = attachments[key]
+		if slot.current_attachment == attachment:
+			continue
+		slot.attach_validated(attachment)
+		_place_attachment(attachment, slot)
+		equipped[slot] = attachment
+	for key in offsets:
+		set_rail_offset(key, float(offsets[key]))
+
+	for slot in detached:
+		var attachment: BaseAttachment = detached[slot]
+		attachment_detached.emit(slot, attachment)
+		attachment.queue_free()
+	for slot in equipped:
+		attachment_equipped.emit(slot, equipped[slot])
+	if not detached.is_empty() or not equipped.is_empty():
+		attachments_changed.emit()
 
 
 ## 递归移除某节点下所有已注册的子槽位（卸载配件时清理它带来的槽）

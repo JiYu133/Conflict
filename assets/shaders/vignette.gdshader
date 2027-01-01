@@ -1,7 +1,7 @@
 shader_type canvas_item;
 render_mode unshaded;
 
-// Low-stamina edge darkening. The rounded frame blend keeps the vignette
+// Suppression edge darkening. The rounded frame blend keeps the vignette
 // balanced on wide displays while retaining stronger coverage in the corners.
 uniform float strength : hint_range(0.0, 1.0) = 0.0;
 uniform float inner_radius : hint_range(0.0, 2.0) = 0.4;

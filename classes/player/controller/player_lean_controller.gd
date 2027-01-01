@@ -51,7 +51,7 @@ func bind(skeleton: Skeleton3D, player: CharacterBody3D, config: SpineAimConfig,
 		sphere.radius = radius
 		var probe := PhysicsShapeQueryParameters3D.new()
 		probe.shape = sphere
-		probe.collision_mask = PhysicsLayers.WORLD
+		probe.collision_mask = PhysicsLayers.BODY_OBSTRUCTION
 		probe.exclude = [player.get_rid()]
 		_probes.append(probe)
 

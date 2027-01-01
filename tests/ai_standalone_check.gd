@@ -44,12 +44,25 @@ func _run() -> void:
 		return
 	var loner_start := loner.global_position
 	var loner_activities := {}
+	var patrolled := 0.0
+	var stationary_frames := 0
+	var longest_pause := 0
+	var previous_yaw := loner.rotation.y
 	for i in 60 * 15:
 		await get_tree().physics_frame
 		loner_activities[manager.get_brain(loner).activity] = true
-	var patrolled := loner_start.distance_to(loner.global_position)
+		var offset := loner.global_position - loner_start
+		patrolled = maxf(patrolled, Vector2(offset.x, offset.z).length())
+		var still := not loner.movement_controller.has_horizontal_motion() \
+			and absf(angle_difference(previous_yaw, loner.rotation.y)) < 0.001
+		stationary_frames = stationary_frames + 1 if still else 0
+		if patrolled > 1.0:
+			longest_pause = maxi(longest_pause, stationary_frames)
+		previous_yaw = loner.rotation.y
 	print("loner activities: ", loner_activities.keys())
 	if not _check(patrolled > 1.0, "lone bot patrols (moved %.1f m)" % patrolled):
+		return
+	if not _check(longest_pause >= 60 and loner_activities.size() == 1, "the lone bot stays in Patrol and stands still at a waypoint"):
 		return
 	if not _check(hits.count > 0, "enemy bots fight and land hits"):
 		return

@@ -1,0 +1,11 @@
+[gd_resource type="NoiseTexture2D" format=3 uid="uid://bd7ts62d3v212"]
+
+[sub_resource type="FastNoiseLite" id="FastNoiseLite_grass"]
+seed = 1
+frequency = 0.002
+
+[resource]
+noise = SubResource("FastNoiseLite_grass")
+seamless = true
+in_3d_space = true
+seamless_blend_skirt = 0.65

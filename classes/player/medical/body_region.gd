@@ -57,14 +57,6 @@ func get_total_severity() -> float:
 	return total
 
 
-## 部位是否有致命伤（单个伤口 severity >= 阈值）
-func has_lethal_wound(threshold: float = 0.8) -> bool:
-	for w in wounds:
-		if (w as Wound).severity >= threshold:
-			return true
-	return false
-
-
 ## 添加伤口
 func add_wound(w: Wound) -> void:
 	wounds.append(w)

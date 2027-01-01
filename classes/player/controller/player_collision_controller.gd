@@ -61,6 +61,10 @@ func initialize(
 	envelope_provider: Callable = Callable()
 ) -> void:
 	_body = body
+	# The moving capsule must not advertise WORLD: ragdolls need that bit
+	# to hit scenery without creating a contact with living players.
+	_body.collision_layer = PhysicsLayers.PLAYER_BODY
+	_body.collision_mask = (_body.collision_mask | PhysicsLayers.PLAYER_MOVEMENT) & ~PhysicsLayers.RAGDOLL
 	_config = config if config else MovementConfig.new()
 	_envelope_provider = envelope_provider
 	_fallback_height = _config.collision_shape_height
@@ -110,6 +114,12 @@ func apply_stance_geometry(stance: float, prone_blend: float) -> void:
 		lerpf(non_prone_height, _config.prone_capsule_height, prone_blend),
 		lerpf(non_prone_center, _config.prone_collision_y_offset, prone_blend)
 	)
+
+
+## Supplies a value-only fallback for startup/model reload. Live hitbox data
+## takes priority whenever the injected provider returns a valid envelope.
+func set_fallback_height(height: float) -> void:
+	set_fallback_geometry(height, _fallback_center_y)
 
 
 func set_fallback_geometry(height: float, center_y: float) -> void:

@@ -114,9 +114,7 @@ func _update_display() -> void:
 	# 致命阈值警告
 	var config := _health_system._config
 	if blood_pct <= config.fatal_blood_threshold_pct:
-		lines.append("[color=#ff0000][b]⚠ 失血性死亡！[/b][/color]")
-	elif blood_pct <= config.unconscious_blood_threshold_pct:
-		lines.append("[color=#ff4444]⚠ 昏迷中（血量过低）[/color]")
+		lines.append("[color=#ff0000][b]⚠ 血量已达致死阈值[/b][/color]")
 	elif blood_pct <= config.critical_blood_threshold_pct:
 		lines.append("[color=#ff8800]⚠ 危险：失血性休克[/color]")
 
@@ -131,9 +129,9 @@ func _update_display() -> void:
 		var int_color := "#ff44aa" if internal_rate >= 5.0 else "#ffaa88"
 		lines.append("[color=%s]内出血: %.1f ml/s（绷带无效）[/color]" % [int_color, internal_rate])
 	if total_rate > 0.0:
-		var time_to_death := (vitals.blood_volume_ml - config.fatal_blood_threshold_pct * vitals.max_blood_volume_ml) / total_rate
-		if time_to_death > 0.0:
-			lines.append("[color=#888888]预计 %.0fs 后失血死亡[/color]" % time_to_death)
+		var time_to_fatal_threshold := (vitals.blood_volume_ml - config.fatal_blood_threshold_pct * vitals.max_blood_volume_ml) / total_rate
+		if time_to_fatal_threshold > 0.0:
+			lines.append("[color=#888888]预计 %.0fs 后血量达到致死阈值[/color]" % time_to_fatal_threshold)
 
 	# P2：呼吸效率（肺部受损时显示）
 	if vitals.breathing_effectiveness < 1.0:
@@ -193,18 +191,6 @@ func _update_display() -> void:
 				wound_count,
 				part_health * 100.0
 			])
-
-			# 致命伤警告（仅头部和躯干有致命阈值）
-			var is_vital : bool = part_id in [MedicalEnums.BodyPartId.HEAD, MedicalEnums.BodyPartId.TORSO]
-			if is_vital:
-				var lethal_threshold := config.head_lethal_severity if part_id == MedicalEnums.BodyPartId.HEAD else config.torso_lethal_severity
-				var cumulative_threshold := config.head_cumulative_lethal if part_id == MedicalEnums.BodyPartId.HEAD else config.torso_cumulative_lethal
-				if region.has_lethal_wound(lethal_threshold):
-					lines.append("  [color=#ff0000]⚠ 单发致命伤！[/color]")
-				elif total_severity >= cumulative_threshold:
-					lines.append("  [color=#ff0000]⚠ 累积致命伤！[/color]")
-				elif total_severity >= cumulative_threshold * 0.7:
-					lines.append("  [color=#ff8800]⚠ 接近累积致死阈值[/color]")
 
 			# 列出各个伤口
 			for wound in region.wounds:

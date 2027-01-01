@@ -21,6 +21,8 @@ var weight: float = 0.0
 
 var _fingers: Array[int] = []
 var _finger_grip: Array[Quaternion] = []
+var _wrist_grip := Quaternion.IDENTITY
+var _has_wrist_grip := false
 
 
 func bind(skeleton: Skeleton3D, bone_names: PackedStringArray) -> bool:
@@ -45,6 +47,7 @@ func clear() -> void:
 	weight = 0.0
 	_fingers.clear()
 	_finger_grip.clear()
+	_has_wrist_grip = false
 
 
 func is_bound() -> bool:
@@ -55,12 +58,17 @@ func is_bound() -> bool:
 func sample_grip_pose(skeleton: Skeleton3D, animation: Animation) -> void:
 	_fingers.clear()
 	_finger_grip.clear()
+	_has_wrist_grip = false
 	if not is_bound() or not animation:
 		return
 	var rotation_tracks := {}
 	for track in animation.get_track_count():
 		if animation.track_get_type(track) == Animation.TYPE_ROTATION_3D:
 			rotation_tracks[animation.track_get_path(track).get_concatenated_subnames()] = track
+	var wrist_track: int = rotation_tracks.get(skeleton.get_bone_name(hand), -1)
+	if wrist_track >= 0:
+		_wrist_grip = animation.rotation_track_interpolate(wrist_track, 0.0).normalized()
+		_has_wrist_grip = true
 	var pending: Array[int] = []
 	pending.append_array(skeleton.get_bone_children(hand))
 	while not pending.is_empty():
@@ -84,7 +92,7 @@ func length(skeleton: Skeleton3D) -> float:
 
 
 ## torso_down / outward 用于动画手臂接近伸直、无法判断弯曲方向时的肘部朝向。
-func solve(skeleton: Skeleton3D, torso_down: Vector3, outward: Vector3) -> void:
+func solve(skeleton: Skeleton3D, torso_down: Vector3, outward: Vector3, stabilize_grip: bool = false) -> void:
 	if not is_bound() or not has_target or weight <= 0.0:
 		return
 	var shoulder := TwoBoneIK.bone_world_position(skeleton, upper)
@@ -92,11 +100,29 @@ func solve(skeleton: Skeleton3D, torso_down: Vector3, outward: Vector3) -> void:
 	var wrist := TwoBoneIK.bone_world_position(skeleton, hand)
 	var goal := wrist.lerp(target.origin, weight)
 	TwoBoneIK.solve(skeleton, upper, lower, hand, goal, _elbow_pole(shoulder, elbow, wrist, goal, torso_down, outward))
+	if stabilize_grip and _has_wrist_grip:
+		_stabilize_forearm_roll(skeleton)
 	TwoBoneIK.blend_world_rotation(skeleton, hand, target.basis, weight)
 	for i in _fingers.size():
 		var bone := _fingers[i]
 		var current := skeleton.get_bone_pose_rotation(bone)
 		skeleton.set_bone_pose_rotation(bone, current.slerp(_finger_grip[i], weight).normalized())
+
+
+func _stabilize_forearm_roll(skeleton: Skeleton3D) -> void:
+	var forearm := skeleton.get_bone_global_pose(lower)
+	var axis := (skeleton.get_bone_global_pose(hand).origin - forearm.origin).normalized()
+	if axis.is_zero_approx():
+		return
+
+	var target_rotation := skeleton.global_basis.get_rotation_quaternion().inverse() * target.basis.get_rotation_quaternion()
+	var desired_forearm := target_rotation * _wrist_grip.inverse()
+	var correction := desired_forearm * forearm.basis.get_rotation_quaternion().inverse()
+	# Apply only twist about the solved chain, keeping the elbow and wrist positions.
+	var projected := axis * Vector3(correction.x, correction.y, correction.z).dot(axis)
+	var twist := Quaternion(projected.x, projected.y, projected.z, correction.w)
+	if twist.length_squared() > 0.000001:
+		TwoBoneIK.apply_skeleton_rotation(skeleton, lower, Quaternion.IDENTITY.slerp(twist.normalized(), weight))
 
 
 ## 肘部朝向动画手臂当前的弯曲方向，因此跟随瞄准、蹲伏与趴下，保留动画的手臂特征。

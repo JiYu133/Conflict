@@ -121,9 +121,14 @@ func attach(attachment: BaseAttachment) -> bool:
 				push_warning("配件 %s 安装失败：缺少前置槽位 %s" % [attachment.config.attachment_name, AttachmentSlot.SlotType.keys()[req_type]])
 				return false
 
+	attach_validated(attachment)
+	return true
+
+
+## Records a mount checked against the complete loadout by AttachmentManager.
+func attach_validated(attachment: BaseAttachment) -> void:
 	current_attachment = attachment
 	GlobalLogger.debug("AttachmentSlot", "%s 已记录配件 %s" % [get_slot_key(), attachment.config.attachment_name])
-	return true
 
 ## 卸载当前配件（只清状态，节点 remove_child 由 AttachmentManager 负责）
 ## 返回被卸下的配件实例（调用方负责释放或放回库存）

@@ -35,11 +35,12 @@ const COMMANDS := {
 	"medical_wound": {"usage": "medical_wound <part> <severity> [bleed]", "help": "向指定部位注入伤口。仅 Debug 构建可用。", "debug_only": true},
 	"medical_kill": {"usage": "medical_kill <front|front_headshot|explosion>", "help": "按指定类型触发医疗死亡测试。仅 Debug 构建可用。", "debug_only": true},
 	"screen_hit": {"usage": "screen_hit <left|right|top|bottom|front|back|all> [severity]", "help": "测试方向性受击与全屏轻模糊，severity 范围 0.05 - 1.00。仅 Debug 构建可用。", "debug_only": true},
-	"screen_stamina": {"usage": "screen_stamina <0-1>", "help": "按剩余体力比例测试暗角与模糊。仅 Debug 构建可用。", "debug_only": true},
+	"screen_suppression": {"usage": "screen_suppression <0-1>", "help": "按擦过强度预览一次压制暗角，不改变角色状态。仅 Debug 构建可用。", "debug_only": true},
 	"screen_pain": {"usage": "screen_pain <0-1>", "help": "按疼痛等级测试持续模糊。仅 Debug 构建可用。", "debug_only": true},
-	"screen_coma": {"usage": "screen_coma <1|0>", "help": "开启或关闭昏迷视觉。仅 Debug 构建可用。", "debug_only": true},
+	"screen_coma": {"usage": "screen_coma <1|0>", "help": "预览或关闭伤重时的视野收窄和暗化。仅 Debug 构建可用。", "debug_only": true},
 	"screen_death": {"usage": "screen_death", "help": "测试死亡模糊和渐黑，不改变医疗状态。仅 Debug 构建可用。", "debug_only": true},
 	"screen_clear": {"usage": "screen_clear", "help": "清除所有屏幕效果测试状态。仅 Debug 构建可用。", "debug_only": true},
+	"grass_explosion": {"usage": "grass_explosion", "help": "关闭控制台并在视角前方预览草地冲击波。仅 Debug 构建可用。", "debug_only": true},
 	"give_ammo": {"usage": "give_ammo <current_mag> <reserve_rounds> [chambered=1] [release_bolt=1]", "help": "按弹匣状态重建当前武器弹药。仅 Debug 构建可用。", "debug_only": true},
 	"press_trigger": {"usage": "press_trigger", "help": "模拟按下扳机。仅 Debug 构建可用。", "debug_only": true},
 	"release_trigger": {"usage": "release_trigger", "help": "模拟松开扳机。仅 Debug 构建可用。", "debug_only": true},
@@ -56,7 +57,7 @@ const COMMAND_ORDER := [
 	"help", "clear", "fps", "status", "timescale", "freecam", "revive", "kill",
 	"health", "physical_damage", "clear_wounds", "clear_blood", "give_ammo", "press_trigger", "release_trigger",
 	"medical_wound", "medical_kill", "cycle_fire_mode", "bolt_release", "clear_malfunction",
-	"screen_hit", "screen_stamina", "screen_pain", "screen_coma", "screen_death", "screen_clear",
+	"screen_hit", "screen_suppression", "screen_pain", "screen_coma", "screen_death", "screen_clear", "grass_explosion",
 	"set_aiming", "reload", "teleport", "bot", "encounter_start",
 ]
 
@@ -114,8 +115,7 @@ func open() -> void:
 		_player.acquire_control_lock(BasePlayer.CONTROL_LOCK_CONSOLE)
 		_player.request_mouse_mode(BasePlayer.CONTROL_LOCK_CONSOLE, Input.MOUSE_MODE_VISIBLE, 130)
 		if _player.weapon_manager:
-			_player.weapon_manager.release_trigger()
-			_player.weapon_manager.set_aiming(false)
+			_player.weapon_manager.cancel_held_input()
 	_history_index = -1
 	_input_line.clear()
 	_hide_completion()
@@ -256,11 +256,12 @@ var _command_handlers: Dictionary = {
 	"medical_wound": _run_medical_wound,
 	"medical_kill": _run_medical_kill,
 	"screen_hit": _run_screen_hit,
-	"screen_stamina": _run_screen_stamina,
+	"screen_suppression": _run_screen_suppression,
 	"screen_pain": _run_screen_pain,
 	"screen_coma": _run_screen_coma,
 	"screen_death": _run_screen_death,
 	"screen_clear": _run_screen_clear,
+	"grass_explosion": _run_grass_explosion,
 	"give_ammo": _run_give_ammo,
 	"press_trigger": _run_press_trigger,
 	"release_trigger": _run_release_trigger,
@@ -415,8 +416,8 @@ func _run_clear_blood(args: Array[String]) -> Dictionary:
 	return _ok_result("已清除 %d 处血迹。" % cleared)
 
 
-func _run_screen_stamina(args: Array[String]) -> Dictionary:
-	return _run_screen_scalar(args, "stamina")
+func _run_screen_suppression(args: Array[String]) -> Dictionary:
+	return _run_screen_scalar(args, "suppression")
 
 
 func _run_screen_pain(args: Array[String]) -> Dictionary:
@@ -518,6 +519,25 @@ func _run_teleport(args: Array[String]) -> Dictionary:
 			return _error_result("参数错误：坐标必须全部是数字。")
 	var destination := Vector3(float(args[0]), float(args[1]), float(args[2]))
 	return _api_result(_debug_api.set_player_position(destination, _player), "玩家已传送到 %s。" % str(destination))
+
+
+func _run_grass_explosion(args: Array[String]) -> Dictionary:
+	if not args.is_empty():
+		return _error_result("参数数量错误：grass_explosion 不接受参数。")
+	var map := get_tree().current_scene
+	var camera := get_viewport().get_camera_3d()
+	if not _player or not camera or not map or not map.has_method("trigger_explosion"):
+		return _error_result("请进入 TestMap 后测试草地冲击波。")
+
+	var forward := -camera.global_basis.z
+	forward.y = 0.0
+	var center: Vector3 = _player.global_position
+	center += forward.normalized() * 5.0
+	close()
+	var preview := Callable(map, "trigger_explosion").bind(center, 8.0, 1.0)
+	var tween := create_tween().set_ignore_time_scale(true)
+	tween.tween_callback(preview).set_delay(0.3)
+	return _ok_result("正在预览草地冲击波。")
 
 
 func _run_encounter_start(args: Array[String]) -> Dictionary:
@@ -865,11 +885,11 @@ func _run_screen_scalar(args: Array[String], effect: String) -> Dictionary:
 		return _error_result("范围错误：效果值必须在 0.00 到 1.00 之间。")
 	if not _get_screen_effects():
 		return _error_result("当前系统不可用：玩家屏幕效果未初始化。")
-	if effect == "stamina":
-		_player.screen_effects._on_stamina_changed(value)
+	if effect == "suppression":
+		_player.screen_effects.add_suppression(value)
 	else:
 		_player.screen_effects._on_pain_changed(value)
-	return _ok_result("屏幕%s测试值已设置为 %.2f。" % ["体力" if effect == "stamina" else "疼痛", value])
+	return _ok_result("屏幕%s测试值已设置为 %.2f。" % ["压制" if effect == "suppression" else "疼痛", value])
 
 
 func _run_screen_coma(args: Array[String]) -> Dictionary:
@@ -1150,7 +1170,7 @@ func _get_screen_completion_items(value: String) -> Array[String]:
 				var candidate: String = "screen_coma " + state
 				if candidate.begins_with(value.to_lower()):
 					candidates.append(candidate)
-		"screen_stamina", "screen_pain":
+		"screen_suppression", "screen_pain":
 			for scalar in ["0.00", "0.25", "0.50", "0.75", "1.00"]:
 				var candidate: String = command + " " + scalar
 				if candidate.begins_with(value.to_lower()):

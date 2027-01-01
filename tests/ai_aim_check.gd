@@ -8,10 +8,19 @@ func _ready() -> void:
 func _run() -> void:
 	var map := (load("res://assets/map/TestMap.tscn") as PackedScene).instantiate()
 	get_tree().root.add_child(map)
+	var floor := StaticBody3D.new()
+	var collision := CollisionShape3D.new()
+	var box := BoxShape3D.new()
+	box.size = Vector3(500.0, 1.0, 500.0)
+	collision.shape = box
+	floor.add_child(collision)
+	map.add_child(floor)
+	floor.global_position.y = -0.5
 	await get_tree().process_frame
 	var player := map.get_node("CharacterBody3D") as BasePlayer
 	var manager := map.get_node("AIPlayerManager") as AIPlayerManager
-	var bot := manager.add_ai_player("AimCheck", BasePlayer.Faction.UA)
+	manager.auto_brain = false
+	var bot := manager.add_ai_player("AimCheck", BasePlayer.Faction.UA, Vector3(60.0, 1.0, 60.0), true)
 	for i in 180:
 		if bot.is_ai_runtime_ready():
 			break
@@ -24,22 +33,35 @@ func _run() -> void:
 	var camera := bot.camera_controller
 	var spine := bot.spine_aim_controller
 	bot.rotation.y = 0.7
+	for i in 120:
+		if bot.is_on_floor():
+			break
+		await get_tree().physics_frame
+	if not _check(bot.is_on_floor(), "bot is grounded for the turn-in-place check"):
+		return
 	if not _check(absf(camera.get_body_yaw_offset()) < 0.0001, "spawn/body rotation cannot leave a stale AI view"):
 		return
 
-	# Exercise the brain entry point, not just the view setter.
-	for direction in [Vector3.RIGHT, Vector3.LEFT, Vector3.FORWARD, Vector3.BACK]:
-		brain.face(bot.global_position + direction * 10.0)
-		spine.process_aim(1.0, true)
-		if not _check(absf(camera.get_body_yaw_offset()) < 0.0001, "AI body and view agree after facing " + str(direction)):
+	var original_yaw := bot.rotation.y
+	var goal := Basis(Vector3.UP, original_yaw + deg_to_rad(160.0)) * Vector3.FORWARD
+	brain.aim_at_direction(goal)
+	if not _check(is_equal_approx(bot.rotation.y, original_yaw) \
+			and absf(angle_difference(original_yaw, camera.get_view_yaw())) <= deg_to_rad(2.6), "a look input cannot snap the body or view"):
+		return
+	var played_turn := false
+	for i in 150:
+		var previous_yaw := bot.rotation.y
+		brain.aim_at_direction(goal)
+		await get_tree().physics_frame
+		played_turn = played_turn or bot.turn_controller.is_turning()
+		if not _check(absf(angle_difference(previous_yaw, bot.rotation.y)) <= deg_to_rad(2.6), "body turn advances at a bounded rate"):
 			return
-		if not _check(absf(spine._modifier.yaw_radians) < 0.0001, "AI does not add compensating spine yaw"):
-			return
-		if not _check((-bot.global_basis.z).dot(direction) > 0.999, "body faces commanded heading"):
-			return
+	if not _check(played_turn and brain.get_aim_direction().dot(goal) > 0.999 \
+			and absf(camera.get_body_yaw_offset()) <= deg_to_rad(41.0), "large look input plays a turn-in-place clip and converges"):
+		return
 
 	for height in [5.0, -5.0]:
-		brain.face(bot.global_position + Vector3(10, height, 0))
+		await _look_toward(brain, brain.get_aim_direction().slide(Vector3.UP).normalized() * 10.0 + Vector3.UP * height)
 		spine.process_aim(1.0, true)
 		var expected_pitch := atan2(height, 10.0)
 		if not _check(absf(camera.get_vertical_angle() - expected_pitch) < 0.0001, "AI view retains target elevation"):
@@ -57,7 +79,7 @@ func _run() -> void:
 	for i in 8:
 		aim.update_aim(brain, player, profile, 0.016)
 		aim.on_shot_fired(brain)
-		if not _check(absf(camera.get_body_yaw_offset()) < 0.0001, "aim provider keeps body/view synchronized"):
+		if not _check(absf(camera.get_body_yaw_offset()) <= deg_to_rad(85.1), "aim provider respects the player view limit"):
 			return
 		if not _check(absf(bot.rotation.x) < 0.0001 and absf(bot.rotation.z) < 0.0001, "aim provider keeps the capsule upright"):
 			return
@@ -69,21 +91,26 @@ func _run() -> void:
 	bot.ik_rig.arms_processed.connect(
 		func(): samples["direction"] = weapon._get_muzzle_direction()
 	)
-	brain.face(bot.global_position + Vector3(0, 0, -10))
+	var forward := brain.get_aim_direction().slide(Vector3.UP).normalized()
+	await _look_toward(brain, forward)
 	spine.process_aim(1.0, true)
 	for i in 3:
 		await get_tree().process_frame
 	if not _check(samples.has("direction"), "weapon direction is sampled after pose modification"):
 		return
 	var level_direction: Vector3 = samples.direction
-	brain.face(bot.global_position + Vector3(0, 5, -10))
+	await _look_toward(brain, forward + Vector3.UP * 0.5)
 	spine.process_aim(1.0, true)
 	for i in 3:
 		await get_tree().process_frame
 	var elevated_direction: Vector3 = samples.direction
 	if not _check(elevated_direction.y > level_direction.y + 0.1, "elevated aim raises the actual muzzle direction"):
 		return
-	brain.move_to(bot.global_position + Vector3(10, 3, 0), profile, 0.016)
+	var destination := bot.global_position + forward * 10.0 + Vector3.UP * 3.0
+	for i in 30:
+		brain.move_to(destination, profile, 1.0 / 60.0)
+		await get_tree().physics_frame
+	brain.stop()
 	if not _check(absf(camera.get_vertical_angle()) < 0.0001, "navigation restores a level heading"):
 		return
 
@@ -98,13 +125,20 @@ func _run() -> void:
 	if not _check(not bot.set_ai_aim_direction(Vector3.RIGHT), "ragdoll ignores aim commands"):
 		return
 	bot.is_ragdolled = false
-	if not _check(bot.set_ai_aim_direction(Vector3.UP), "vertical target has a valid aim"):
-		return
+	await _look_toward(brain, Vector3.UP)
 	spine.process_aim(1.0, true)
 	if not _check(is_equal_approx(spine._modifier.pitch_radians, deg_to_rad(spine._config.max_look_up_degrees)), "vertical aim respects spine limit"):
 		return
 	print("ai_aim_check=ok muzzle_y_delta=%.3f" % (elevated_direction.y - level_direction.y))
+	map.queue_free()
+	await get_tree().process_frame
 	get_tree().quit(0)
+
+
+func _look_toward(brain: AIPlayerBrain, direction: Vector3) -> void:
+	for i in 60:
+		brain.aim_at_direction(direction)
+		await get_tree().physics_frame
 
 
 func _check(condition: bool, message: String) -> bool:

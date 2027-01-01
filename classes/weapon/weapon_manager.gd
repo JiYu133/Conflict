@@ -17,6 +17,7 @@ var camera_controller: PlayerCameraController
 var settings_service
 var is_aiming: bool = false
 var _fire_gate: Callable
+var _medical_action_active := false
 
 var _weapon_anim_controller: WeaponAnimationController
 var _moving_parts_controller: WeaponMovingPartsController
@@ -30,6 +31,7 @@ func equip_weapon(weapon: BaseWeapon, emit_changed: bool = true) -> void:
 		if _weapon_anim_controller:
 			_weapon_anim_controller.play_holster()
 		# 显式断开信号，避免 queue_free 延迟期间旧信号仍触发
+		current_weapon.fired.disconnect(_on_equipped_weapon_fired.bind(current_weapon))
 		var old_am := current_weapon.attachment_manager
 		if old_am:
 			if old_am.attachment_equipped.is_connected(_on_weapon_attachment_equipped):
@@ -42,7 +44,8 @@ func equip_weapon(weapon: BaseWeapon, emit_changed: bool = true) -> void:
 		_weapon_anim_controller = null
 		_moving_parts_controller = null
 	current_weapon = weapon
-	weapon.set_fire_gate(_fire_gate)
+	weapon.fired.connect(_on_equipped_weapon_fired.bind(weapon))
+	weapon.set_fire_gate(_can_owner_fire)
 	if weapon.fx_controller:
 		weapon.fx_controller.set_settings_service(settings_service)
 	if weapon_mount:
@@ -66,6 +69,7 @@ func equip_weapon(weapon: BaseWeapon, emit_changed: bool = true) -> void:
 	# 订阅配件变更信号，透传给外部系统
 	_stats_changed_callable = func():
 		_align_to_grip(current_weapon)
+		_apply_ads_state()
 		weapon_stats_changed.emit()
 	weapon.attachment_manager.attachment_equipped.connect(_on_weapon_attachment_equipped)
 	weapon.attachment_manager.attachment_detached.connect(_on_weapon_attachment_detached)
@@ -136,6 +140,8 @@ func set_settings_service(service) -> void:
 
 ## The player forwards gameplay input after applying its control and UI gates.
 func handle_input(event: InputEvent) -> void:
+	if _medical_action_active:
+		return
 	if event.is_action_pressed("aim") or event.is_action_released("aim"):
 		var ads_mode := String(settings_service.get_value("controls/ads_input_mode", "hold")) if settings_service else "hold"
 		if event.is_action_pressed("aim"):
@@ -163,20 +169,26 @@ func debug_refill_ammo() -> void:
 
 
 func press_trigger() -> void:
-	if current_weapon:
+	if current_weapon and not _medical_action_active:
 		current_weapon.press_trigger()
 
 func release_trigger() -> void:
 	if current_weapon:
 		current_weapon.release_trigger()
 
+
+func cancel_held_input() -> void:
+	if is_instance_valid(current_weapon):
+		current_weapon.cancel_trigger_input()
+	cancel_aiming()
+
 func reload() -> void:
-	if current_weapon:
+	if current_weapon and not _medical_action_active:
 		set_aiming(false)
 		current_weapon.reload()
 
 func cycle_fire_mode() -> bool:
-	if current_weapon:
+	if current_weapon and not _medical_action_active:
 		return current_weapon.cycle_fire_mode()
 	return false
 
@@ -188,17 +200,17 @@ func get_available_fire_modes() -> Array[String]:
 
 
 func set_fire_mode(mode: String) -> bool:
-	if current_weapon:
+	if current_weapon and not _medical_action_active:
 		return current_weapon.set_fire_mode(mode)
 	return false
 
 func attempt_malfunction_clearance() -> void:
-	if current_weapon:
+	if current_weapon and not _medical_action_active:
 		set_aiming(false)
 		current_weapon.attempt_malfunction_clearance()
 
 func set_aiming(aiming: bool) -> void:
-	var next_state := aiming and is_instance_valid(current_weapon)
+	var next_state := aiming and is_instance_valid(current_weapon) and not _medical_action_active
 	if is_aiming == next_state:
 		return
 	is_aiming = next_state
@@ -320,6 +332,14 @@ func _apply_ads_state() -> void:
 # 改装接口（供改装 UI 调用）
 # ============================================================
 
+## 提交改装草稿，返回空字符串表示成功，否则返回可显示的失败原因。
+func apply_attachment_loadout(expected_weapon: BaseWeapon, configs: Dictionary, rail_offsets: Dictionary) -> String:
+	if not is_instance_valid(expected_weapon) or expected_weapon.is_queued_for_deletion() \
+		or current_weapon != expected_weapon or not current_weapon.attachment_manager:
+		return "当前武器已变更，请重新载入改装草稿。"
+	return current_weapon.attachment_manager.apply_loadout(configs, rail_offsets)
+
+
 ## 将一个配件装到当前武器的指定槽位
 ## 返回 true = 成功；false = 无武器 / 槽位不存在 / 类型不匹配
 func equip_attachment(slot_name: String, cfg: AttachmentConfig) -> bool:
@@ -358,22 +378,39 @@ func get_rail_offset(slot_name: String) -> float:
 # 内部信号回调
 # ============================================================
 
+func _on_equipped_weapon_fired(weapon: BaseWeapon) -> void:
+	if weapon == current_weapon:
+		weapon_fired.emit(weapon)
+
+
 func _on_weapon_attachment_equipped(slot: AttachmentSlot, attachment: BaseAttachment) -> void:
 	var slot_name: String = slot.get_slot_key()
 	attachment_equipped.emit(slot_name, attachment.config.attachment_name)
-	_apply_ads_state()
 
 
 func _on_weapon_attachment_detached(slot: AttachmentSlot, attachment: BaseAttachment) -> void:
 	var slot_name: String = slot.get_slot_key()
 	attachment_detached.emit(slot_name)
-	_apply_ads_state()
 
 
 func set_fire_gate(gate: Callable) -> void:
 	_fire_gate = gate
 	if is_instance_valid(current_weapon):
-		current_weapon.set_fire_gate(gate)
+		current_weapon.set_fire_gate(_can_owner_fire)
+
+
+func set_medical_action_active(active: bool) -> void:
+	if _medical_action_active == active:
+		return
+	_medical_action_active = active
+	if active:
+		cancel_held_input()
+		if is_instance_valid(current_weapon):
+			current_weapon.interrupt_reload()
+
+
+func _can_owner_fire() -> bool:
+	return not _medical_action_active and (not _fire_gate.is_valid() or bool(_fire_gate.call()))
 
 
 func can_fire() -> bool:

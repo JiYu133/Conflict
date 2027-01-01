@@ -87,7 +87,7 @@ static func create_default() -> AnatomyConfig:
 		MedicalEnums.BodyPartId.HEAD, "mixamorig_Head",
 		Vector3(0, -0.01, -0.01), Vector3(0, 0.05, -0.01), 0.07,
 		{ "min_damage_energy": 60.0, "blind_hit_probability": 0.5,
-		  "destroy_damage_threshold": 0.5, "lethal_when_destroyed": true,
+		  "destroy_damage_threshold": 0.5, "catastrophic_brain_injury": true,
 		  "internal_bleed_damaged": MedicalEnums.BleedRate.VENOUS,
 		  "internal_bleed_destroyed": MedicalEnums.BleedRate.ARTERIAL }))
 	list.append(_make(&"skull", "颅骨", MedicalEnums.StructureType.BONE,
@@ -100,7 +100,7 @@ static func create_default() -> AnatomyConfig:
 		MedicalEnums.BodyPartId.TORSO, "mixamorig_Spine2",
 		Vector3.ZERO, Vector3.ZERO, 0.055,
 		{ "min_damage_energy": 80.0, "blind_hit_probability": 0.08,
-		  "destroy_damage_threshold": 0.6, "lethal_when_destroyed": true,
+		  "destroy_damage_threshold": 0.6, "cardiac_output_penalty": 1.0,
 		  "internal_bleed_damaged": MedicalEnums.BleedRate.ARTERIAL,
 		  "internal_bleed_destroyed": MedicalEnums.BleedRate.ARTERIAL }))
 	list.append(_make(&"lung_l", "左肺", MedicalEnums.StructureType.ORGAN,

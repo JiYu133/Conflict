@@ -465,9 +465,9 @@ func _update_split_multimeshes() -> void:
 					if chunk_elements == 0:
 						continue
 					var mmi = ProtonScatterUtil.get_or_create_multimesh_chunk(
-													item,
-													mesh_instance,
-													Vector3i(xi, yi, zi),
+													item, 
+													mesh_instance, 
+													Vector3i(xi, yi, zi), 
 													chunk_elements)
 					if not mmi:
 						continue

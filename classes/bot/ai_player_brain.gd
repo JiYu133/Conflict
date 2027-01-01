@@ -34,6 +34,7 @@ var bot: BasePlayer
 var ai_config: AIConfig
 var squad: AISquadCommander
 var navigation: AINavigationService
+var rescue_medical: MedicalTreatmentComponent
 var default_profile: AIProfile
 var combat_profile: AIProfile
 var suppress_profile: AIProfile
@@ -50,17 +51,36 @@ var _target_visible := false
 var _sight_timer := 0.0
 var _encounter_controller: WeakRef
 var _own_collider_rids: Array[RID] = []
+var _last_known_enemy_position := Vector3.ZERO
+var _last_known_enemy_time := -INF
+var _action_owner: BTTask
+var _fire_owner: BTTask
 var _pending_hit: DamageInfo
 var _hit_engagement_time := 0.0
 var _hit_fallback_time := 0.0
 var _hit_fallback_position := Vector3.ZERO
+var _last_hostile_hit_time := -INF
 var _accept_hit_events := false
 
 
-func initialize(new_bot: BasePlayer, new_squad: AISquadCommander, nav: AINavigationService, config: AIConfig = null) -> void:
+func initialize(
+	new_bot: BasePlayer,
+	new_squad: AISquadCommander,
+	nav: AINavigationService,
+	config: AIConfig = null,
+	encounter_config: EncounterConfig = null
+) -> void:
 	bot = new_bot
 	squad = new_squad
 	navigation = nav
+	rescue_medical = bot.get_node_or_null("MedicalTreatment") as MedicalTreatmentComponent
+	if not rescue_medical:
+		rescue_medical = MedicalTreatmentComponent.new()
+		rescue_medical.name = "MedicalTreatment"
+		bot.add_child(rescue_medical)
+		rescue_medical.initialize(bot, encounter_config)
+	# Let the behavior tree interrupt a rescue before physics advances it.
+	rescue_medical.process_physics_priority = 10
 	if bot.health_system:
 		bot.health_system.damage_taken.connect(_on_damage_taken)
 	bot.revived.connect(_clear_hit_response)
@@ -83,11 +103,8 @@ func apply_profile(profile: AIProfile) -> void:
 func apply_config(config: AIConfig) -> void:
 	if not config or not bot or not is_instance_valid(bot):
 		return
-	_clear_hit_response()
-	stop()
-	release_weapon()
+	shutdown()
 	if bt_player and is_instance_valid(bt_player):
-		bt_player.set_active(false)
 		bt_player.queue_free()
 	bt_player = null
 	_load_config(config)
@@ -96,19 +113,29 @@ func apply_config(config: AIConfig) -> void:
 
 func shutdown() -> void:
 	_accept_hit_events = false
-	_clear_hit_response()
-	stop()
-	release_weapon()
 	if bt_player and is_instance_valid(bt_player):
 		bt_player.set_active(false)
+		var instance := bt_player.get_bt_instance()
+		if instance and instance.get_root_task():
+			instance.get_root_task().abort()
+	_action_owner = null
+	_fire_owner = null
+	_clear_hit_response()
+	cleanup_action_state()
 
 
 func set_ai_active(active: bool) -> void:
-	if bt_player and is_instance_valid(bt_player):
-		_accept_hit_events = active
-		if not active:
-			_clear_hit_response()
-		bt_player.set_active(active)
+	if not active:
+		shutdown()
+	elif is_instance_valid(bt_player):
+		_accept_hit_events = true
+		bt_player.set_active(true)
+
+
+func _exit_tree() -> void:
+	if is_instance_valid(rescue_medical):
+		rescue_medical.cancel_treatment(&"ai_removed")
+		rescue_medical.release_casualty()
 
 
 func get_profile(context: StringName) -> AIProfile:
@@ -166,7 +193,7 @@ func _create_behavior_tree() -> void:
 ## Refreshes target selection and visibility. Called once per tick by the
 ## SenseEnvironment task; full scans are throttled by sight_check_interval.
 func update_perception(delta: float) -> void:
-	if not bot or not is_instance_valid(bot) or not bot.is_alive:
+	if is_incapacitated():
 		_target_visible = false
 		_clear_hit_response()
 		return
@@ -177,14 +204,35 @@ func update_perception(delta: float) -> void:
 	if _sight_timer <= 0.0:
 		_scan_for_enemy(now)
 		_sight_timer = combat_profile.sight_check_interval
-	if not target and squad:
+	if not target and _has_nearby_enemy_report(now):
 		var reported := squad.blackboard.enemy_actor
-		if is_threat(reported) \
-				and squad.blackboard.has_fresh_enemy(now, combat_profile.target_memory_time):
+		if is_threat(reported):
 			target = reported
 			target_acquired_time = now
+			_last_known_enemy_position = squad.blackboard.last_visible_enemy_position
+			_last_known_enemy_time = squad.blackboard.enemy_timestamp
 	_target_visible = target != null and can_see(target)
+	if _target_visible and target:
+		_last_known_enemy_position = target.global_position
+		_last_known_enemy_time = now
+	elif target and now - _last_known_enemy_time > combat_profile.target_memory_time:
+		var shared_is_fresh := _has_nearby_enemy_report(now)
+		if not shared_is_fresh:
+			target = null
+			target_acquired_time = -INF
+			if squad:
+				squad.blackboard.expire_enemy(now, combat_profile.target_memory_time)
+	elif squad:
+		squad.blackboard.expire_enemy(now, combat_profile.target_memory_time)
 	_update_hit_response(delta, now)
+
+
+func _has_nearby_enemy_report(now: float) -> bool:
+	if not squad:
+		return false
+	var info := squad.blackboard
+	return info.has_fresh_enemy(now, combat_profile.target_memory_time) \
+		and bot.global_position.distance_to(info.enemy_position) <= combat_profile.broadcast_radius
 
 
 func write_blackboard(blackboard: Blackboard) -> void:
@@ -193,7 +241,9 @@ func write_blackboard(blackboard: Blackboard) -> void:
 	var info := squad.blackboard if squad else null
 	var objective := squad.objective_position if squad else bot.global_position
 	var extraction := squad.extraction_position if squad else bot.global_position
-	var target_position := target.global_position if has_target else (info.enemy_position if info else Vector3.ZERO)
+	var shared_last_known := info.last_visible_enemy_position if info else Vector3.ZERO
+	var last_known := _last_known_enemy_position if _last_known_enemy_position != Vector3.ZERO else shared_last_known
+	var target_position := last_known if has_target and not _target_visible else (target.global_position if has_target else shared_last_known)
 	var rally := info.rally_position if info and info.rally_position != Vector3.ZERO else extraction
 	var command := info.squad_command if info else AIBlackboard.SquadCommand.NONE
 	var answering_hit := _hit_engagement_time > 0.0 and _target_visible
@@ -203,14 +253,16 @@ func write_blackboard(blackboard: Blackboard) -> void:
 	blackboard.set_var(&"target_visible", has_target and _target_visible)
 	blackboard.set_var(&"target_in_range", has_target and bot.global_position.distance_to(target_position) <= combat_profile.weapon_distance)
 	blackboard.set_var(&"target_reacted", has_target and now - target_acquired_time >= combat_profile.reaction_time)
-	blackboard.set_var(&"has_enemy_memory", has_target or (info != null and info.has_fresh_enemy(now, combat_profile.target_memory_time)))
+	blackboard.set_var(&"has_enemy_memory", has_target or _has_nearby_enemy_report(now))
 	blackboard.set_var(&"target_position", target_position)
-	blackboard.set_var(&"last_known_enemy_position", info.last_visible_enemy_position if info else target_position)
+	blackboard.set_var(&"last_known_enemy_position", last_known if last_known != Vector3.ZERO else target_position)
 	blackboard.set_var(&"objective_position", objective)
 	blackboard.set_var(&"extraction_position", extraction)
 	blackboard.set_var(&"rally_position", rally)
-	blackboard.set_var(&"at_objective", bot.global_position.distance_to(objective) <= _objective_arrival_distance(default_profile))
-	blackboard.set_var(&"at_extraction", bot.global_position.distance_to(extraction) <= retreat_profile.arrival_distance)
+	var objective_radius := _objective_arrival_distance(default_profile)
+	blackboard.set_var(&"objective_radius", objective_radius)
+	blackboard.set_var(&"at_objective", _ground_distance_to(objective) <= objective_radius)
+	blackboard.set_var(&"at_extraction", _ground_distance_to(extraction) <= retreat_profile.arrival_distance)
 	blackboard.set_var(&"retreat_order", info != null and info.retreat_order)
 	blackboard.set_var(&"is_suppressing", squad != null and squad.is_covering(bot))
 	blackboard.set_var(&"has_command", command != AIBlackboard.SquadCommand.NONE)
@@ -227,23 +279,22 @@ func write_blackboard(blackboard: Blackboard) -> void:
 func forget_enemy() -> void:
 	target = null
 	_target_visible = false
+	_last_known_enemy_position = Vector3.ZERO
+	_last_known_enemy_time = -INF
 	if squad:
-		squad.blackboard.enemy_confidence = 0.0
+		squad.blackboard.expire_enemy(_now(), combat_profile.target_memory_time, true)
 
 
-## An enemy worth engaging: alive and conscious. Downed players are left alone
-## so a bot does not keep its gun on a body.
 func is_threat(actor: BasePlayer) -> bool:
-	if not is_instance_valid(actor) or not actor.is_alive:
-		return false
-	return actor.health_system == null or actor.health_system.get_state() != MedicalEnums.HealthState.UNCONSCIOUS
+	return is_instance_valid(actor) and actor.can_act_physically()
 
 
 func can_see(actor: BasePlayer) -> bool:
 	var world := bot.get_world_3d()
 	if not world or not actor:
 		return false
-	var query := PhysicsRayQueryParameters3D.create(get_eye_position(), get_target_aim_point(actor), 3)
+	var query := PhysicsRayQueryParameters3D.create(
+		get_eye_position(), get_target_aim_point(actor), PhysicsLayers.BALLISTIC_TARGETS)
 	# The eye sits inside the bot's own ragdoll bones and weapon. Any own collider
 	# the ray meets is remembered and skipped from then on.
 	for attempt in 4:
@@ -265,7 +316,8 @@ func within_fov(actor: BasePlayer) -> bool:
 	direction.y = 0.0
 	if direction.length_squared() < 0.01:
 		return true
-	return rad_to_deg(acos(clampf((-bot.global_basis.z).dot(direction.normalized()), -1.0, 1.0))) <= combat_profile.field_of_view_degrees * 0.5
+	var view_forward := -bot.camera_controller.get_view_basis().z if bot.camera_controller else -bot.global_basis.z
+	return rad_to_deg(view_forward.angle_to(direction)) <= combat_profile.field_of_view_degrees * 0.5
 
 
 func get_eye_position() -> Vector3:
@@ -294,6 +346,8 @@ func _scan_for_enemy(now: float) -> void:
 		if target != best:
 			target_acquired_time = now
 		target = best
+		_last_known_enemy_position = best.global_position
+		_last_known_enemy_time = now
 		if squad:
 			squad.blackboard.publish_enemy_spotted(bot, best, best.global_position, 1.0, now)
 	elif target and squad and not can_see(target):
@@ -331,6 +385,25 @@ func _find_encounter_controller() -> Node:
 	return null
 
 
+func rescue_is_unsafe() -> bool:
+	var now := _now()
+	return is_incapacitated() or _target_visible or _hit_engagement_time > 0.0 \
+		or _hit_fallback_time > 0.0 or now - _last_hostile_hit_time < HIT_ENGAGEMENT_TIME \
+		or _has_nearby_enemy_report(now)
+
+
+func get_rescue_candidates() -> Array[BasePlayer]:
+	return _get_known_actors()
+
+
+func get_open_rescue_extraction_zone() -> EncounterZone:
+	var encounter := _find_encounter_controller() as EncounterController
+	if encounter and int(bot.faction) == encounter.config.player_faction \
+			and encounter.get_match_state() == EncounterRules.MatchState.EXTRACTION_OPEN:
+		return encounter.extraction_zone
+	return null
+
+
 func _get_visibility_exclusions() -> Array[RID]:
 	var exclusions: Array[RID] = [bot.get_rid()]
 	exclusions.append_array(_own_collider_rids)
@@ -352,37 +425,103 @@ func _belongs_to_actor(candidate: Object, actor: BasePlayer) -> bool:
 
 ## Moves toward the destination through player locomotion. A sprint request is
 ## honoured only when the profile allows it. Returns true on arrival.
-func move_to(destination: Vector3, profile: AIProfile, delta: float, sprint := false) -> bool:
-	if bot.global_position.distance_to(destination) <= profile.arrival_distance:
+func move_to(destination: Vector3, profile: AIProfile, delta: float, sprint := false, arrival_override := 0.0) -> bool:
+	var arrival := arrival_override if arrival_override > 0.0 else profile.arrival_distance
+	if _ground_distance_to(destination) <= arrival:
 		stop()
 		return true
 	var direction := navigation.get_direction(bot, destination, delta, profile.replan_interval) if navigation else (destination - bot.global_position).normalized()
+	direction.y = 0.0
 	if direction == Vector3.ZERO:
 		stop()
-		return true
+		return false
+	direction = direction.normalized()
+	aim_at_direction(direction, delta)
+	var movement_config := bot.player_config.movement_config if bot.player_config else null
+	var turn_threshold := movement_config.turn_trigger_angle_degrees if movement_config else 40.0
+	# Turn in place for large changes before sending forward movement input.
+	if (bot.turn_controller and bot.turn_controller.is_turning()) \
+			or rad_to_deg((-bot.global_basis.z).angle_to(direction)) > maxf(45.0, turn_threshold + 5.0):
+		stop()
+		return false
 	bot.set_ai_input(direction, sprint and profile.sprint_when_retreating)
-	# Navigation commands a level heading; terrain height must not pitch the weapon.
-	face(bot.global_position + Vector3(direction.x, 0.0, direction.z))
 	return false
+
+
+func _ground_distance_to(position: Vector3) -> float:
+	var offset := position - bot.global_position
+	return Vector2(offset.x, offset.z).length()
 
 
 func stop() -> void:
 	bot.clear_ai_input()
 
 
-func face(position: Vector3) -> void:
-	bot.set_ai_aim_direction(position - bot.global_position)
+## LimboAI can tick a higher-priority action before aborting the old one.
+func begin_action(task: BTTask) -> void:
+	_action_owner = task
+	activity = task.get_task_name()
+	_reset_action_inputs()
+
+
+func end_action(task: BTTask) -> void:
+	if _action_owner != task:
+		return
+	_action_owner = null
+	_reset_action_inputs()
+
+
+func begin_fire(task: BTTask) -> void:
+	_fire_owner = task
+
+
+func end_fire(task: BTTask) -> void:
+	if _fire_owner == task:
+		_fire_owner = null
+		release_trigger()
+
+
+func _reset_action_inputs() -> void:
+	if not bot or not is_instance_valid(bot):
+		return
+	stop()
+	release_weapon()
+	set_stance(false)
+
+
+func cleanup_action_state() -> void:
+	_reset_action_inputs()
+	if active_aim:
+		active_aim.end_aim(self)
+		active_aim = null
+
+
+## Diagnostic contract for regression checks and the LimboAI debug panel.
+func is_action_state_clean() -> bool:
+	if not bot or not is_instance_valid(bot):
+		return true
+	var weapon := bot.weapon_manager.current_weapon if bot.weapon_manager else null
+	return active_aim == null \
+			and (not bot.movement_controller or not bot.movement_controller.is_ai_input_active()) \
+			and (not bot.weapon_manager or not bot.weapon_manager.is_aiming) \
+			and (not weapon or not weapon.trigger_held)
+
+
+func face(position: Vector3, delta: float = 1.0 / 60.0) -> void:
+	aim_at_direction(position - bot.global_position, delta)
 
 
 ## Points body yaw and view pitch along a world direction. Aim providers use this.
-func aim_at_direction(direction: Vector3) -> bool:
-	return bot.set_ai_aim_direction(direction)
+func aim_at_direction(direction: Vector3, delta: float = 1.0 / 60.0, speed_degrees: float = 150.0) -> bool:
+	return bot.set_ai_aim_direction(direction, delta, speed_degrees)
 
 
-## The direction the AI is currently commanding (body yaw + view pitch).
+## The current view direction, including the offset while the body turns.
 func get_aim_direction() -> Vector3:
-	var pitch := bot.camera_controller.get_vertical_angle() if bot.camera_controller else 0.0
-	return -bot.global_basis.z * cos(pitch) + Vector3.UP * sin(pitch)
+	if not bot.camera_controller:
+		return -bot.global_basis.z
+	var camera := bot.camera_controller
+	return -camera.get_view_basis().z * cos(camera.get_vertical_angle()) + Vector3.UP * sin(camera.get_vertical_angle())
 
 
 ## Where the equipped weapon's bore starts, or the eye when unarmed.
@@ -408,7 +547,7 @@ func set_stance(crouching: bool) -> void:
 # AI never creates bullets or applies damage.
 
 func pull_trigger() -> void:
-	if not bot.weapon_manager:
+	if is_incapacitated() or not bot.weapon_manager:
 		return
 	bot.set_ai_fire_input(false)
 	bot.weapon_manager.set_aiming(true)
@@ -420,6 +559,15 @@ func release_trigger() -> void:
 		bot.set_ai_fire_input(false)
 
 
+func set_aiming(aiming: bool) -> void:
+	if bot.weapon_manager and (not aiming or not is_incapacitated()):
+		bot.weapon_manager.set_aiming(aiming)
+
+
+func is_aim_pose_ready() -> bool:
+	return bot.camera_controller != null and bot.camera_controller.get_ads_progress() >= 1.0
+
+
 func release_weapon() -> void:
 	if bot.weapon_manager:
 		bot.set_ai_fire_input(false)
@@ -428,12 +576,12 @@ func release_weapon() -> void:
 
 func reload_weapon() -> void:
 	var weapon := bot.weapon_manager.current_weapon if bot.weapon_manager else null
-	if weapon and not weapon.is_reloading:
+	if weapon and not is_incapacitated() and not weapon.is_reloading:
 		bot.weapon_manager.reload()
 
 
 func clear_malfunction() -> void:
-	if bot.weapon_manager:
+	if not is_incapacitated() and bot.weapon_manager:
 		bot.weapon_manager.attempt_malfunction_clearance()
 
 
@@ -453,11 +601,100 @@ func weapon_has_malfunction() -> bool:
 
 # --- Health -------------------------------------------------------------------
 
-## Dead or unconscious. Projected from HealthSystem, never decided by the AI.
+func _on_damage_taken(info: DamageInfo) -> void:
+	if not _accept_hit_events:
+		return
+	if not info or not is_finite(info.amount) or info.amount <= 0.0:
+		return
+	var attacker := _get_damage_actor(info.source)
+	if attacker:
+		if attacker == bot or attacker.faction == bot.faction:
+			return
+	elif info.type not in [MedicalEnums.DamageType.BULLET, MedicalEnums.DamageType.FRAGMENT,
+			MedicalEnums.DamageType.EXPLOSION]:
+		return
+	# HealthSystem evaluates critical/unconscious state after emitting the hit.
+	# Make the decision on the next behavior tick, not inside the signal.
+	_pending_hit = info
+	_last_hostile_hit_time = _now()
+
+
+func _update_hit_response(delta: float, now: float) -> void:
+	if is_incapacitated():
+		_clear_hit_response()
+		return
+	_hit_engagement_time = maxf(0.0, _hit_engagement_time - delta)
+	if _hit_fallback_time > 0.0:
+		_hit_fallback_time = maxf(0.0, _hit_fallback_time - delta)
+		if _ground_distance_to(_hit_fallback_position) <= retreat_profile.arrival_distance:
+			_hit_fallback_time = 0.0
+		# Keep one destination while moving rather than restarting on each hit.
+		_pending_hit = null
+		return
+	var hit := _pending_hit
+	_pending_hit = null
+	if not hit:
+		return
+	var attacker := _get_damage_actor(hit.source)
+	if is_threat(attacker) and _can_answer_hit(attacker):
+		if attacker != target:
+			target_acquired_time = now
+		target = attacker
+		_target_visible = true
+		_last_known_enemy_position = attacker.global_position
+		_last_known_enemy_time = now
+		_sight_timer = combat_profile.sight_check_interval
+		_hit_engagement_time = HIT_ENGAGEMENT_TIME
+		return
+	_hit_engagement_time = 0.0
+	_hit_fallback_position = _pick_hit_fallback_position(hit.direction)
+	_hit_fallback_time = HIT_FALLBACK_TIME
+
+
+func _can_answer_hit(attacker: BasePlayer) -> bool:
+	if bot.health_system.get_state() == MedicalEnums.HealthState.CRITICAL:
+		return false
+	if _ground_distance_to(attacker.global_position) > combat_profile.weapon_distance:
+		return false
+	if not bot.weapon_manager:
+		return false
+	var weapon := bot.weapon_manager.current_weapon
+	var has_ammo := weapon and (weapon.has_chambered_round() or weapon.get_current_magazine_count() > 0 \
+			or weapon.get_reserve_ammo_count() > 0)
+	return has_ammo and can_see(attacker)
+
+
+func _pick_hit_fallback_position(incoming: Vector3) -> Vector3:
+	var away := incoming.slide(Vector3.UP) if incoming.is_finite() else Vector3.ZERO
+	if squad:
+		var rally := squad.blackboard.rally_position
+		var destination := rally if rally != Vector3.ZERO else squad.extraction_position
+		var offset := (destination - bot.global_position).slide(Vector3.UP)
+		if offset.length() > retreat_profile.arrival_distance and (away.is_zero_approx() or offset.dot(away) > 0.0):
+			return destination
+	if away.is_zero_approx():
+		away = bot.global_basis.z.slide(Vector3.UP)
+	return bot.global_position + away.normalized() * HIT_FALLBACK_DISTANCE
+
+
+func _get_damage_actor(source: Node) -> BasePlayer:
+	var node := source
+	while is_instance_valid(node):
+		if node is BasePlayer:
+			return node as BasePlayer
+		node = node.get_parent()
+	return null
+
+
+func _clear_hit_response() -> void:
+	_pending_hit = null
+	_hit_engagement_time = 0.0
+	_hit_fallback_time = 0.0
+	_last_hostile_hit_time = -INF
+
+
 func is_incapacitated() -> bool:
-	if not bot.is_alive:
-		return true
-	return bot.health_system != null and bot.health_system.get_state() == MedicalEnums.HealthState.UNCONSCIOUS
+	return not is_instance_valid(bot) or not bot.can_act_physically()
 
 
 func _objective_arrival_distance(profile: AIProfile) -> float:

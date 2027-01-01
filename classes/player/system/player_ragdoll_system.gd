@@ -37,6 +37,8 @@ enum RagdollPhase {
 	RAGDOLL_PHYSICS,       ## 物理模拟已启动
 }
 
+enum RescueStage { NONE, APPROACHING, TREATING, DRAGGING, INTERRUPTED }
+
 # 公开属性 ────────────────────────────────────────────────────
 
 ## 布娃娃是否处于激活状态（只读）
@@ -67,6 +69,11 @@ var _activation_generation: int = 0
 
 ## 场景预制的物理骨骼列表。每项存储 {"bone": PhysicalBone3D, "bone_idx": int}
 var _physical_bone_entries: Array = []
+var _rescue_anchor: PhysicalBone3D
+var _ragdoll_mass := 0.0
+var _rescuer: BasePlayer
+var _rescue_stage := RescueStage.NONE
+var _was_pulled := false
 
 ## 死亡动画到物理阶段的倒计时（秒）
 var _death_anim_timer: float = 0.0
@@ -82,6 +89,7 @@ var _pending_impact_mass_kg: float = 0.0
 
 ## 最后一次命中的通用伤害类型
 var _pending_impact_damage_type: MedicalEnums.DamageType = MedicalEnums.DamageType.BULLET
+var _pending_impact_impulse: Dictionary = {}
 
 ## CharacterBody3D 在死亡瞬间的世界速度；用于保留移动中的尸体惯性。
 var _pending_inherited_velocity: Vector3 = Vector3.ZERO
@@ -153,6 +161,8 @@ func initialize(
 func _reset_skeleton_state() -> void:
 	_cancel_activation()
 	_physical_simulator = null
+	_rescue_anchor = null
+	_ragdoll_mass = 0.0
 	_physical_bone_entries.clear()
 
 
@@ -172,13 +182,15 @@ func _prepare_authored_physics_bones() -> void:
 	_physical_simulator = simulators[0] as PhysicalBoneSimulator3D
 	for node in _find_authored_nodes(_physical_simulator, "PhysicalBone3D"):
 		var bone := node as PhysicalBone3D
+		# A stopped simulator can still expose its authored body to queries.
+		bone.collision_layer = PhysicsLayers.NONE
+		bone.collision_mask = PhysicsLayers.NONE
 		var bone_idx := _skeleton.find_bone(bone.bone_name)
 		if bone_idx < 0:
 			continue
-		bone.collision_layer = _config.ragdoll_collision_layer
-		bone.collision_mask = _config.ragdoll_collision_mask & ~PhysicsLayers.SHELL_CASING
 		bone.collision_priority = 5.0
 		bone.mass = maxf(_config.mass, 0.1)
+		_ragdoll_mass += bone.mass
 		bone.linear_damp = maxf(_config.linear_damping, 0.0)
 		bone.angular_damp = maxf(_config.angular_damping, 0.0)
 		_physical_bone_entries.append({
@@ -186,6 +198,9 @@ func _prepare_authored_physics_bones() -> void:
 			"bone_idx": bone_idx,
 			"physical_parent_idx": _skeleton.get_bone_parent(bone_idx),
 		})
+		var bone_name := String(bone.bone_name).to_lower()
+		if "hips" in bone_name or "pelvis" in bone_name:
+			_rescue_anchor = bone
 
 	if _physical_bone_entries.is_empty():
 		GlobalLogger.error("RagdollSystem", "Authored simulator has no physical bones bound to the skeleton.")
@@ -219,6 +234,131 @@ func set_weapon_mount(weapon_mount: Node3D) -> void:
 func set_force_provider(provider: ForceReceiver) -> void:
 	_force_provider = provider
 
+
+func get_physical_bone(bone_index: int) -> PhysicalBone3D:
+	for entry in _physical_bone_entries:
+		if entry["bone_idx"] == bone_index and is_instance_valid(entry["bone"]):
+			return entry["bone"] as PhysicalBone3D
+	return null
+
+
+func get_rescue_anchor() -> PhysicalBone3D:
+	if _current_phase == RagdollPhase.RAGDOLL_PHYSICS and is_instance_valid(_rescue_anchor) \
+			and _rescue_anchor.is_inside_tree() and _rescue_anchor.is_simulating_physics():
+		return _rescue_anchor
+	return null
+
+
+func get_rescue_owner() -> BasePlayer:
+	var casualty := get_parent() as BasePlayer
+	if get_rescue_anchor() and casualty and casualty.is_inside_tree() \
+			and casualty.is_alive and not casualty.is_queued_for_deletion() \
+			and is_instance_valid(_rescuer) and _rescuer.is_inside_tree() \
+			and not _rescuer.is_queued_for_deletion() and _rescuer.can_act_physically() \
+			and _rescuer.faction == casualty.faction:
+		return _rescuer
+	return null
+
+
+## Patient-side presentation state. An interruption stays visible until the
+## next claim or the end of this incapacitation.
+func get_rescue_stage() -> RescueStage:
+	var casualty := get_parent() as BasePlayer
+	if not get_rescue_anchor() or not casualty or not casualty.is_alive or casualty.is_queued_for_deletion():
+		return RescueStage.NONE
+	if _rescue_stage != RescueStage.NONE and not get_rescue_owner():
+		return RescueStage.INTERRUPTED
+	return _rescue_stage
+
+
+func claim_rescue(rescuer: BasePlayer) -> bool:
+	if not is_instance_valid(rescuer):
+		return false
+	var current_rescuer := get_rescue_owner()
+	if current_rescuer:
+		return current_rescuer == rescuer
+	_rescuer = rescuer
+	if get_rescue_owner() == rescuer:
+		_set_rescue_stage(RescueStage.APPROACHING)
+		return true
+	_rescuer = null
+	return false
+
+
+func release_rescue(rescuer: BasePlayer, interrupted: bool) -> void:
+	if _rescuer == rescuer:
+		_rescuer = null
+		_set_rescue_stage(RescueStage.INTERRUPTED if interrupted else RescueStage.NONE)
+
+
+func set_active_rescue_stage(rescuer: BasePlayer, stage: RescueStage) -> void:
+	if is_instance_valid(rescuer) and get_rescue_owner() == rescuer:
+		_set_rescue_stage(stage)
+
+
+func get_drag_rescuer() -> BasePlayer:
+	return get_rescue_owner() if _rescue_stage == RescueStage.DRAGGING else null
+
+
+func _set_rescue_stage(stage: RescueStage) -> void:
+	var drag_changed := (_rescue_stage == RescueStage.DRAGGING) != (stage == RescueStage.DRAGGING)
+	_rescue_stage = stage
+	var casualty := get_parent() as BasePlayer
+	if drag_changed and is_instance_valid(casualty):
+		casualty.set_rescue_dragged(stage == RescueStage.DRAGGING)
+
+
+func pull_rescue_anchor(rescuer: BasePlayer, direction: Vector3, speed: float, max_acceleration: float, delta: float) -> void:
+	if not is_instance_valid(rescuer) or get_drag_rescuer() != rescuer:
+		return
+	var speed_deficit := speed - _rescue_anchor.linear_velocity.dot(direction)
+	if speed_deficit <= 0.0:
+		return
+	# The anchor pulls the whole rig. Scale for its mass and cap the
+	# instantaneous speed change on the one bone receiving the impulse.
+	var impulse := minf(_ragdoll_mass * max_acceleration * delta, _rescue_anchor.mass * speed_deficit)
+	_rescue_anchor.apply_central_impulse(direction * impulse)
+	_was_pulled = true
+
+
+## Cast below the live body position and return the world hit, if any.
+func get_rescue_ground_hit() -> Dictionary:
+	var casualty := get_parent() as BasePlayer
+	if not is_instance_valid(casualty) or not casualty.is_inside_tree():
+		return {}
+	var anchor := get_rescue_anchor()
+	var position := anchor.global_position if anchor else casualty.global_position
+	var query := PhysicsRayQueryParameters3D.create(
+		position + Vector3.UP * 0.25, position + Vector3.DOWN * 1.5, PhysicsLayers.WORLD)
+	return casualty.get_world_3d().direct_space_state.intersect_ray(query)
+
+
+## Reattach the recovered capsule above the dragged pelvis where it has room.
+## Called before locomotion restores collision. The simulated bones are pulled by impulses.
+func place_actor_for_medical_recovery(actor: BasePlayer) -> void:
+	var anchor := get_rescue_anchor()
+	if not _was_pulled or not anchor or not actor.collision_controller:
+		return
+	var shape_node := actor.collision_controller.get_collision_shape()
+	if not shape_node or not shape_node.shape:
+		return
+	var space := actor.get_world_3d().direct_space_state
+	var floor_hit := get_rescue_ground_hit()
+	if floor_hit.is_empty():
+		return
+	var ground: Vector3 = floor_hit["position"]
+	var destination := ground + Vector3.UP * (0.06 - actor.collision_controller.get_floor_contact_y())
+	var clearance := PhysicsShapeQueryParameters3D.new()
+	clearance.shape = shape_node.shape
+	clearance.transform = shape_node.global_transform.translated(destination - actor.global_position)
+	clearance.collision_mask = PhysicsLayers.PLAYER_MOVEMENT
+	clearance.exclude = [actor.get_rid()]
+	if space.intersect_shape(clearance, 1).is_empty():
+		# Disable the simulator before moving the character transform so that
+		# repositioning the locomotion capsule never moves simulated joints.
+		disable()
+		actor.global_position = destination
+
 # 公开方法 ──────────────────────────────────────────────────
 
 ## 从物理回调请求启动。disable() 和 initialize() 会取消尚未执行的请求。
@@ -228,15 +368,18 @@ func enable_deferred(
 	impact_energy_j: float = 0.0,
 	impact_mass_kg: float = 0.0,
 	impact_damage_type: MedicalEnums.DamageType = MedicalEnums.DamageType.BULLET,
-	inherited_velocity: Vector3 = Vector3.ZERO
+	inherited_velocity: Vector3 = Vector3.ZERO,
+	play_death_animation: bool = true
 ) -> void:
 	if is_active:
 		return
+	var impulse := _consume_pending_impulse()
 	_activation_generation += 1
 	var generation := _activation_generation
 	var start := func() -> void:
 		if generation == _activation_generation and is_inside_tree() and not is_queued_for_deletion():
-			enable(death_type, impact_direction, impact_energy_j, impact_mass_kg, impact_damage_type, inherited_velocity)
+			_begin_activation(death_type, impact_direction, impact_energy_j, impact_mass_kg, impact_damage_type,
+				inherited_velocity, play_death_animation, impulse)
 	start.call_deferred()
 
 
@@ -252,6 +395,22 @@ func enable(
 	impact_mass_kg: float = 0.0,
 	impact_damage_type: MedicalEnums.DamageType = MedicalEnums.DamageType.BULLET,
 	inherited_velocity: Vector3 = Vector3.ZERO
+) -> void:
+	if is_active:
+		return
+	_begin_activation(death_type, impact_direction, impact_energy_j, impact_mass_kg, impact_damage_type,
+		inherited_velocity, true, _consume_pending_impulse())
+
+
+func _begin_activation(
+	death_type: DeathType,
+	impact_direction: Vector3,
+	impact_energy_j: float,
+	impact_mass_kg: float,
+	impact_damage_type: MedicalEnums.DamageType,
+	inherited_velocity: Vector3,
+	play_death_animation: bool,
+	impulse: Dictionary
 ) -> void:
 	if is_active or not is_instance_valid(_skeleton):
 		return
@@ -277,9 +436,10 @@ func enable(
 	_pending_impact_energy_j = maxf(impact_energy_j, 0.0)
 	_pending_impact_mass_kg = maxf(impact_mass_kg, 0.0)
 	_pending_impact_damage_type = impact_damage_type
+	_pending_impact_impulse = impulse
 	_pending_inherited_velocity = inherited_velocity
 	_pending_death_type = death_type
-	var death_anim := _play_death_animation(death_type)
+	var death_anim := _play_death_animation(death_type) if play_death_animation else ""
 	if not death_anim.is_empty():
 		_death_anim_timer = _config.death_anim_to_ragdoll_time
 		set_process(true)
@@ -315,16 +475,27 @@ func disable() -> void:
 
 func _cancel_activation() -> void:
 	_activation_generation += 1
+	_rescuer = null
+	_set_rescue_stage(RescueStage.NONE)
+	_was_pulled = false
 	if is_active:
 		_restore_model_state()
 	_current_phase = RagdollPhase.INACTIVE
 	_death_anim_timer = 0.0
+	_pending_impact_impulse = {}
 	set_process(false)
+
+
+func _exit_tree() -> void:
+	_rescuer = null
+	_set_rescue_stage(RescueStage.NONE)
+	_was_pulled = false
 
 
 func _restore_model_state() -> void:
 	if is_instance_valid(_physical_simulator) and _physical_simulator.is_simulating_physics():
 		_physical_simulator.physical_bones_stop_simulation()
+	_set_bone_collision_enabled(false)
 	if is_instance_valid(_skeleton):
 		_restore_bone_poses()
 	_saved_bone_poses.clear()
@@ -342,6 +513,16 @@ func _restore_model_state() -> void:
 		if is_instance_valid(mesh):
 			mesh.layers = _hidden_mesh_layers[mesh]
 	_hidden_mesh_layers.clear()
+
+
+func _set_bone_collision_enabled(enabled: bool) -> void:
+	var mask := (_config.ragdoll_collision_mask | PhysicsLayers.RAGDOLL) \
+		& ~(PhysicsLayers.PLAYER_BODY | PhysicsLayers.CHARACTER | PhysicsLayers.SHELL_CASING)
+	for entry in _physical_bone_entries:
+		var bone: PhysicalBone3D = entry["bone"]
+		if is_instance_valid(bone):
+			bone.collision_layer = PhysicsLayers.RAGDOLL if enabled else PhysicsLayers.NONE
+			bone.collision_mask = mask if enabled else PhysicsLayers.NONE
 
 
 ## 非相邻部位互相碰撞以阻止穿模；关节邻居、同父兄弟和祖孙骨骼保持例外，
@@ -398,6 +579,7 @@ func _start_physics_phase() -> void:
 
 	# 物理骨架已经由场景资产完整定义，直接启动该模拟器下的全部预制骨骼。
 	_physical_simulator.physical_bones_start_simulation()
+	_set_bone_collision_enabled(true)
 	_apply_inherited_velocity()
 
 	# 用命中能量和质量计算动量后施加冲量
@@ -408,6 +590,7 @@ func _start_physics_phase() -> void:
 		_pending_impact_mass_kg,
 		_pending_impact_damage_type
 	)
+	_pending_impact_impulse = {}
 
 	set_process(false)
 	ragdoll_physics_started.emit()
@@ -472,7 +655,7 @@ func _apply_impact_impulse(
 	]
 	# 布娃娃优先消费力系统缓存的冲量：死亡倒下方向与生前受击反馈同源。
 	# 无提供者或无待用冲量时完全回退到下面的 energy→impulse 路径。
-	var pending := _consume_pending_impulse()
+	var pending := _pending_impact_impulse
 	var total_impulse := 0.0
 	var transfer_ratio := 0.0
 	var impulse_from_force_system := false

@@ -21,3 +21,15 @@ extends Resource
 @export_range(0.01, 2.0, 0.01) var hold_blend_time: float = 0.25
 ## 松开后恢复呼吸所需时间（秒）。
 @export_range(0.01, 2.0, 0.01) var release_blend_time: float = 0.4
+
+@export_group("瞄准颤栗")
+@export var tremor_enabled: bool = true
+## 每秒经过的连续噪声采样距离。数值越大，抖动变化越快。
+@export_range(1.0, 30.0, 0.5) var tremor_noise_rate: float = 14.0
+## 最大颤栗时视角局部空间的位移（米）和旋转（度）幅度。
+@export var tremor_position: Vector3 = Vector3(0.0014, 0.0010, 0.00035)
+@export var tremor_rotation_degrees: Vector3 = Vector3(0.22, 0.27, 0.12)
+@export_range(0.05, 1.0, 0.01) var tremor_attack_time: float = 0.22
+@export_range(0.05, 2.0, 0.01) var tremor_release_time: float = 0.45
+## 满近失压力自然退去的时间（秒）。
+@export_range(0.5, 12.0, 0.1) var tremor_pressure_recovery_time: float = 4.0

@@ -32,6 +32,8 @@ func _run() -> void:
 	await _test_input_modes(player)
 	_test_action_priority(player)
 	await _test_live_transition(player, weapon)
+	await _test_crouched_posture(player, weapon)
+	await _test_hip_alignment(player, weapon)
 
 	var muzzle_before := weapon.get_muzzle_direction()
 	var control_before := weapon._get_control_multiplier()
@@ -116,7 +118,11 @@ func _run() -> void:
 	_test_weapon_data_invariance(player, weapon)
 	_test_fallback_pose()
 	_test_eye_anchor(player)
+	await _test_ads_free_look(player, weapon)
+	await _test_weapon_recoil(player, weapon)
 	await _test_obstruction(player, weapon)
+	await _test_obstruction(player, weapon, PhysicsLayers.RAGDOLL)
+	await _test_pause_cancels_weapon_input(player, weapon)
 
 	var reload_event := InputEventAction.new()
 	reload_event.action = &"reload"
@@ -143,6 +149,8 @@ func _run() -> void:
 		)
 		await _test_synthetic_optic(player, weapon, optic_renderer)
 
+	await _test_aim_tremor(player, weapon)
+	await _test_sprint_fire_preference(player)
 	var detached_parent := Node3D.new()
 	detached_parent.name = "DetachedWeaponTestParent"
 	get_tree().root.add_child(detached_parent)
@@ -213,6 +221,7 @@ func _test_live_transition(player: BasePlayer, weapon: BaseWeapon) -> void:
 	var camera_config := player.player_config.camera_config
 	var anchor := weapon.get_ads_anchor()
 	var hip_distance := anchor.global_position.distance_to(camera.global_position)
+	var hip_eye := player.to_local(camera.global_position)
 	for aiming: bool in [true, false]:
 		player._input(_aim_event(aiming))
 		var intermediate_frames := 0
@@ -238,6 +247,56 @@ func _test_live_transition(player: BasePlayer, weapon: BaseWeapon) -> void:
 			"ADS-%s eases the camera spring and idle rate on live frames" % direction)
 		_check(camera_step < 0.03 and (distance < 0.02 if aiming else distance > hip_distance * 0.5),
 			"ADS-%s moves the sight to its endpoint without camera jumps" % direction)
+		if aiming:
+			var eye_travel := player.to_local(camera.global_position) - hip_eye
+			_check(eye_travel.x > 0.012 and eye_travel.y < -0.01,
+				"standing ADS lowers the eye and brings it toward the stock: %s" % eye_travel)
+
+
+func _test_crouched_posture(player: BasePlayer, weapon: BaseWeapon) -> void:
+	var camera := player.camera_controller.get_active_camera()
+	player.stance_controller.set_stance(1.0)
+	await _frames(100)
+	var hip_eye := player.to_local(camera.global_position)
+	player.weapon_manager.set_aiming(true)
+	await _frames(60)
+	var eye_travel := player.to_local(camera.global_position) - hip_eye
+	_check(eye_travel.x > 0.012 and eye_travel.y < -0.01,
+		"crouched ADS also brings the eye down toward the stock: %s" % eye_travel)
+	_check(weapon.get_ads_anchor().global_position.distance_to(camera.global_position) < 0.02,
+		"the crouched sight settles at the shifted eye")
+	player.weapon_manager.cancel_aiming()
+	player.stance_controller.set_stance(0.0)
+	await _frames(100)
+
+
+func _test_hip_alignment(player: BasePlayer, weapon: BaseWeapon) -> void:
+	var presentation := player.weapon_presentation_controller
+	var config := presentation._config
+	var camera := player.camera_controller.get_active_camera()
+	var weight := config.hip_alignment_weight
+	var errors: Array[float] = []
+	for alignment in [0.0, weight]:
+		config.hip_alignment_weight = alignment
+		await _frames(75)
+		var sum := 0.0
+		for frame in 45:
+			await _frames(1)
+			var view_point := camera.global_position - camera.global_basis.z * 15.0
+			var to_view := (view_point - weapon.get_muzzle_position()).normalized()
+			sum += rad_to_deg(weapon.get_muzzle_direction().angle_to(to_view))
+		errors.append(sum / 45.0)
+	_check(errors[1] > 0.1 and errors[1] < errors[0] - 0.25,
+		"hip alignment brings the actual muzzle partway toward the view: %s degrees" % [errors])
+	var previous_basis := player.camera_controller.get_weapon_view_transform().basis
+	var previous_yaw := player.look_controller.get_base_yaw()
+	player.look_controller.set_base_yaw(previous_yaw + 0.14)
+	await _frames(1)
+	var view := player.camera_controller.get_weapon_view_transform()
+	_check(view.basis.z.angle_to(previous_basis.z) > 0.05 and weapon.get_muzzle_direction().angle_to(-view.basis.z) > 0.02,
+		"a fast turn leaves visible lag rather than forcing muzzle lock")
+	player.look_controller.set_base_yaw(previous_yaw)
+	await _frames(75)
 
 
 func _test_synthetic_optic(
@@ -497,14 +556,253 @@ func _test_fallback_pose() -> void:
 	parent.free()
 
 
-func _test_obstruction(player: BasePlayer, weapon: BaseWeapon) -> void:
+func _test_pause_cancels_weapon_input(player: BasePlayer, weapon: BaseWeapon) -> void:
+	weapon.trigger_held = true
+	weapon._burst_remaining = 1
+	player.weapon_manager.set_aiming(true)
+	player.pause_menu.open()
+	_check(not weapon.trigger_held and weapon._burst_remaining == 0 and not player.weapon_manager.is_aiming,
+		"opening pause immediately clears held fire, queued burst and ADS")
+	await _frames(30)
+	player.pause_menu.close()
+	await _frames(30)
+	_check(player.controllable and not weapon.trigger_held and weapon._burst_remaining == 0,
+		"fire stays cleared when control returns")
+
+
+func _test_ads_free_look(player: BasePlayer, weapon: BaseWeapon) -> void:
+	var controller := player.camera_controller
+	var camera := controller.get_active_camera()
+	var look := player.look_controller
+	# Exercise a real eye marker that would orbit with the skull during free look.
+	var added_eye: Marker3D
+	if not controller.get_eye_anchor():
+		added_eye = Marker3D.new()
+		added_eye.name = "EyeAnchor"
+		var attachment := controller._bone_attachment
+		attachment.add_child(added_eye)
+		added_eye.global_position = controller.get_eye_position_for_head_pose(attachment.global_transform)
+		controller.bind_head_attachment()
+	player.weapon_manager.set_aiming(true)
+	Input.action_press("hold_breath")
+	await _frames(65)
+	var aim := controller.get_weapon_view_transform()
+	var camera_start := camera.global_basis
+	var muzzle_start := weapon.get_muzzle_transform()
+	look.begin_free_look()
+	# Headless display drivers cannot capture the mouse. Apply the same offsets
+	# the input handler produces for a turn to the side and down.
+	look._free_yaw_offset = 0.42
+	look._free_pitch_offset = -0.18
+	await _frames(35)
+	var looked := controller.get_weapon_view_transform()
+	_check(camera.global_basis.z.angle_to(camera_start.z) > 0.20, "free look turns the camera during ADS")
+	_check(looked.basis.is_equal_approx(aim.basis) and looked.origin.distance_to(aim.origin) < 0.008,
+		"ADS keeps its direction and eye reference during free look (view shift %.4f m)" % looked.origin.distance_to(aim.origin))
+	_check(weapon.get_muzzle_direction().angle_to(-muzzle_start.basis.z) < 0.015,
+		"free look does not take the gun off the aimed direction")
+	look.end_free_look()
+	await _frames(1)
+	var returning := controller.get_weapon_view_transform()
+	_check(camera.global_basis.z.angle_to(camera_start.z) > 0.02 \
+		and returning.basis.is_equal_approx(aim.basis) and returning.origin.distance_to(aim.origin) < 0.008,
+		"returning from free look also keeps the ADS reference unchanged")
+	await _frames(30)
+	_check(camera.global_basis.z.angle_to(camera_start.z) < 0.01, "the camera returns to the original direction")
+	player.weapon_manager.cancel_aiming()
+	Input.action_release("hold_breath")
+	if added_eye:
+		added_eye.free()
+		controller.bind_head_attachment()
+	await _frames(45)
+
+
+func _test_weapon_recoil(player: BasePlayer, weapon: BaseWeapon) -> void:
+	var controller := player.camera_controller
+	var camera := controller.get_active_camera()
+	var anchor := weapon.get_ads_anchor()
+	var manager := player.weapon_manager
+	manager.set_aiming(true)
+	Input.action_press("hold_breath")
+	await _frames(60)
+	var base_yaw := _sight_yaw(camera.global_basis, anchor)
+	var weapon_yaw := _sight_yaw(controller.get_weapon_view_transform().basis, anchor)
+	var camera_roll := camera.global_rotation.z
+	var base_aim := controller.get_weapon_view_transform().basis
+	var shots := {"count": 0}
+	var count_shot := func(): shots.count += 1
+	weapon.fired.connect(count_shot)
+	manager.set_fire_mode("semi")
+	manager.press_trigger()
+	manager.release_trigger()
+	var sight_peak := 0.0
+	var gun_peak := 0.0
+	var body_peak := 0.0
+	var roll_peak := 0.0
+	for frame in 45:
+		await _frames(1)
+		sight_peak = maxf(sight_peak, absf(_sight_yaw(camera.global_basis, anchor) - base_yaw))
+		var reference := controller.get_weapon_view_transform()
+		gun_peak = maxf(gun_peak, absf(_sight_yaw(reference.basis, anchor) - weapon_yaw))
+		body_peak = maxf(body_peak, camera.global_position.distance_to(reference.origin))
+		roll_peak = maxf(roll_peak, absf(camera.global_rotation.z - camera_roll))
+	_check(shots.count == 1, "the recoil test fires a single real shot")
+	_check(gun_peak > deg_to_rad(0.15) and sight_peak > deg_to_rad(0.1),
+		"a shot yaws the weapon and moves the sight across the view: %.2f / %.2f degrees" % [rad_to_deg(gun_peak), rad_to_deg(sight_peak)])
+	_check(absf(_sight_yaw(camera.global_basis, anchor) - base_yaw) < deg_to_rad(0.15),
+		"horizontal recoil settles after the single shot")
+	_check(body_peak > 0.001 and body_peak < 0.009,
+		"a single shot gives the camera a restrained body impulse: %.2f mm" % (body_peak * 1000.0))
+	_check(camera.global_position.distance_to(controller.get_weapon_view_transform().origin) < 0.0001,
+		"the body's camera displacement settles after the shot")
+	_check(roll_peak > deg_to_rad(0.05) and roll_peak <= deg_to_rad(0.36),
+		"a shot briefly rolls the screen within the small default limit: %.3f degrees" % rad_to_deg(roll_peak))
+	_check(absf(camera.global_rotation.z - camera_roll) < deg_to_rad(0.01)
+		and controller.get_weapon_view_transform().basis.is_equal_approx(base_aim), "screen roll settles without changing the base aim")
+
+	manager.set_fire_mode("burst")
+	manager.press_trigger()
+	manager.release_trigger()
+	var burst_peak := 0.0
+	body_peak = 0.0
+	roll_peak = 0.0
+	for frame in 60:
+		await _frames(1)
+		burst_peak = maxf(burst_peak, absf(_sight_yaw(camera.global_basis, anchor) - base_yaw))
+		body_peak = maxf(body_peak, camera.global_position.distance_to(controller.get_weapon_view_transform().origin))
+		roll_peak = maxf(roll_peak, absf(camera.global_rotation.z - camera_roll))
+	_check(shots.count == 1 + weapon.config.burst_count, "burst fire keeps its cadence with gun recoil")
+	_check(burst_peak > deg_to_rad(0.1)
+		and absf(_sight_yaw(camera.global_basis, anchor) - base_yaw) < deg_to_rad(0.15),
+		"the sight also swings horizontally and settles after a burst")
+	_check(body_peak > 0.001 and body_peak < 0.009, "body camera impulse stays bounded during a burst")
+	_check(roll_peak > deg_to_rad(0.05) and roll_peak <= deg_to_rad(0.36), "screen roll stays bounded during a burst")
+	weapon.fired.disconnect(count_shot)
+	manager.cancel_aiming()
+	Input.action_release("hold_breath")
+	await _frames(60)
+
+
+func _sight_yaw(view_basis: Basis, anchor: Node3D) -> float:
+	var direction := view_basis.inverse() * -anchor.global_basis.z.normalized()
+	return atan2(direction.x, -direction.z)
+
+
+func _test_aim_tremor(player: BasePlayer, weapon: BaseWeapon) -> void:
+	var tremor := player.aim_tremor_controller
+	var camera := player.camera_controller
+	var health := player.health_system
+	Input.action_press("hold_breath")
+	player.weapon_manager.set_aiming(true)
+	await _frames(60)
+	var ammo := weapon.ammo_component.magazines.duplicate(true)
+	_check(tremor.get_tremor_pose(1.0).is_equal_approx(Transform3D.IDENTITY), "healthy calm ADS has no tremor")
+	player.notify_near_miss(0.1)
+	await _frames(15)
+	_check(tremor.get_tremor_pose(1.0).is_equal_approx(Transform3D.IDENTITY), "a distant pass stays below the tremor threshold")
+	player.notify_near_miss(1.0)
+	await _frames(15)
+	_check(not tremor.get_tremor_pose(1.0).is_equal_approx(Transform3D.IDENTITY), "acute pressure can trigger hand tremor at full health")
+	_check(player.aim_breathing_controller.get_breath_pose().is_equal_approx(Transform3D.IDENTITY),
+		"breath hold stays active while the hands tremble")
+	_check(tremor.get_tremor_pose(0.0).is_equal_approx(Transform3D.IDENTITY), "tremor pose has zero weight in hip fire")
+	await _frames(300)
+	_check(tremor.get_tremor_pose(1.0).is_equal_approx(Transform3D.IDENTITY), "pressure tremor subsides after the near miss")
+
+	health.debug_add_wound(MedicalEnums.BodyPartId.LEFT_FOREARM, 0.3, MedicalEnums.BleedRate.NONE)
+	await _frames(35)
+	_check(tremor.get_tremor_pose(1.0).is_equal_approx(Transform3D.IDENTITY), "a minor injury leaves the hands steady")
+	health.debug_clear_wounds()
+	health.debug_add_wound(MedicalEnums.BodyPartId.LEFT_FOREARM, 0.8, MedicalEnums.BleedRate.NONE)
+	await _frames(45)
+	_check(health.get_aim_tremor_factors().y > 0.25 and tremor.get_tremor_pose(1.0).is_equal_approx(Transform3D.IDENTITY),
+		"high injury stress alone does not produce a tremor")
+
+	health.debug_set_blood_pct(0.80)
+	await _frames(35)
+	_check(tremor.get_tremor_pose(1.0).is_equal_approx(Transform3D.IDENTITY), "moderate blood loss remains below the tremor threshold")
+	health.debug_set_blood_pct(0.69)
+	await _frames(35)
+	_check(health.get_aim_tremor_factors().x > 0.0 and not tremor.get_tremor_pose(1.0).is_equal_approx(Transform3D.IDENTITY),
+		"marked perfusion loss causes a small tremor")
+	var pose_root := camera.get_weapon_pose_root()
+	var initial_pose := pose_root.global_transform
+	var max_motion := 0.0
+	for frame in 20:
+		await _frames(1)
+		max_motion = maxf(max_motion, initial_pose.origin.distance_to(pose_root.global_position))
+	_check(max_motion > 0.00003 and max_motion < 0.003,
+		"medical tremor reaches the holding pose and remains bounded: %s" % max_motion)
+	_check(ammo == weapon.ammo_component.magazines, "tremor does not consume ammunition")
+	health.debug_set_blood_pct(1.0)
+	await _frames(45)
+	_check(tremor.get_tremor_pose(1.0).is_equal_approx(Transform3D.IDENTITY), "tremor settles after the physiological factor clears")
+	player.weapon_manager.cancel_aiming()
+	Input.action_release("hold_breath")
+
+
+func _test_sprint_fire_preference(player: BasePlayer) -> void:
+	const SETTING := "controls/fire_interrupts_sprint"
+	var manager := player.weapon_manager
+	var movement := player.movement_controller
+	var settings = player.settings_service
+	var previous_setting: bool = settings.get_value(SETTING)
+	var shot_count := {"value": 0}
+	var count_shot := func(_weapon: BaseWeapon): shot_count.value += 1
+	manager.weapon_fired.connect(count_shot)
+	var fire := InputEventAction.new()
+	fire.action = &"fire"
+	Input.action_press("move_forward")
+	Input.action_press("sprint")
+	await _frames(8)
+	_check(movement.is_sprinting(), "player enters sprint with forward and sprint held")
+
+	settings.set_value(SETTING, false)
+	manager.set_fire_mode("semi")
+	fire.pressed = true
+	player._input(fire)
+	fire.pressed = false
+	player._input(fire)
+	_check(shot_count.value == 1 and movement.is_sprinting(), "a real shot keeps sprinting when the preference is off")
+	await _frames(22)
+
+	settings.set_value(SETTING, true)
+	manager.set_fire_mode("safe")
+	fire.pressed = true
+	player._input(fire)
+	fire.pressed = false
+	player._input(fire)
+	_check(shot_count.value == 1 and movement.is_sprinting(), "the safety blocks firing without interrupting sprint")
+	manager.set_fire_mode("semi")
+	fire.pressed = true
+	player._input(fire)
+	fire.pressed = false
+	player._input(fire)
+	_check(shot_count.value == 2 and not movement.is_sprinting(), "a real shot interrupts sprint when the preference is on")
+	await _frames(6)
+	_check(not movement.is_sprinting(), "the held sprint key does not immediately restart sprint")
+	Input.action_release("sprint")
+	await _frames(4)
+	Input.action_press("sprint")
+	await _frames(5)
+	_check(movement.is_sprinting(), "repressing sprint restores the sprint pace")
+	Input.action_release("sprint")
+	Input.action_release("move_forward")
+	settings.set_value(SETTING, previous_setting)
+	manager.weapon_fired.disconnect(count_shot)
+	await _frames(6)
+
+
+func _test_obstruction(player: BasePlayer, weapon: BaseWeapon, layer: int = PhysicsLayers.WORLD) -> void:
 	await _frames(160)
 	var detector := player.weapon_obstruction_detector
 	var presentation := player.weapon_presentation_controller
 	var camera := player.camera_controller.get_active_camera()
 	var clear_pose := presentation.get_pose_root().global_transform
+	player._request_aim(true)
+	_check(player.weapon_manager.is_aiming, "clear muzzle permits ADS")
 	var wall := StaticBody3D.new()
-	wall.collision_layer = PhysicsLayers.WORLD
+	wall.collision_layer = layer
 	wall.collision_mask = 0
 	var shape := CollisionShape3D.new()
 	var box := BoxShape3D.new()
@@ -516,7 +814,10 @@ func _test_obstruction(player: BasePlayer, weapon: BaseWeapon) -> void:
 		camera.global_position + weapon.get_muzzle_direction() * 0.3)
 	await _frames(30)
 	_check(detector.get_obstruction_weight() > presentation.get_obstruction_fire_threshold(),
-		"swept sphere detects a wall before the muzzle")
+		"swept sphere detects geometry before the muzzle")
+	_check(not player.weapon_manager.is_aiming, "muzzle obstruction cancels active ADS")
+	player._request_aim(true)
+	_check(not player.weapon_manager.is_aiming, "muzzle obstruction prevents entering ADS")
 	_check(presentation.get_obstruction_weight() > 0.1, "obstruction weight reaches the pose controller")
 	var displacement := camera.global_basis.inverse() * (presentation.get_pose_root().global_position - clear_pose.origin)
 	_check(displacement.z > 0.01 and displacement.y < -0.005, "obstructed weapon retracts backward and down in view space")

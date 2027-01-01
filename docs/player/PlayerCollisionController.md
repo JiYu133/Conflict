@@ -60,7 +60,7 @@ PlayerCollisionController
 
 ## Fallback
 
-`apply_stance_geometry(stance, prone_blend)` 根据配置更新备用胶囊。模型尚未加载、hitbox 暂时不存在或自动拟合关闭时，碰撞组件使用这套几何参数。俯卧及其切换期间也使用备用胶囊，离开俯卧后等姿态稳定两帧再恢复包络采样。`set_fallback_geometry(height, center_y)` 可直接提供数值。
+`apply_stance_geometry(stance, prone_blend)` 根据配置更新备用胶囊。模型尚未加载、hitbox 暂时不存在或自动拟合关闭时，碰撞组件使用这套几何参数。俯卧及其切换期间也使用备用胶囊，离开俯卧后等姿态稳定两帧再恢复包络采样。`set_fallback_height(float)` 和 `set_fallback_geometry(height, center_y)` 可直接提供数值。
 
 ## 测试
 

@@ -578,6 +578,8 @@ func _build_controls_page() -> void:
 			{"label": SettingsText.ADS_INPUT_TOGGLE, "value": "toggle"},
 		]
 	)
+	_add_toggle_row(SettingsText.CONTROL_FIRE_INTERRUPTS_SPRINT, SettingsText.CONTROL_FIRE_INTERRUPTS_SPRINT_HINT,
+		"controls/fire_interrupts_sprint")
 	_add_section(SettingsText.SECTION_KEYBINDS, SettingsText.SECTION_KEYBINDS_HINT)
 	_add_binding_header()
 	var current_category := ""
@@ -631,7 +633,6 @@ func _build_audio_page() -> void:
 	_add_section(SettingsText.SECTION_AUDIO_MUSIC)
 	_add_slider_row(SettingsText.AUDIO_MENU_MUSIC_VOLUME, SettingsText.AUDIO_MENU_MUSIC_VOLUME_HINT, "audio/menu_music_volume", 0.0, 1.0, 0.05)
 	_add_slider_row(SettingsText.AUDIO_LOADING_MUSIC_VOLUME, SettingsText.AUDIO_LOADING_MUSIC_VOLUME_HINT, "audio/loading_music_volume", 0.0, 1.0, 0.05)
-	_add_slider_row(SettingsText.AUDIO_LOADING_MUFFLE, SettingsText.AUDIO_LOADING_MUFFLE_HINT, "audio/loading_muffle", 0.0, 1.0, 0.05)
 
 
 func _build_placeholder_page(category: String) -> void:

@@ -260,7 +260,7 @@ func _process_arms() -> void:
 	var torso_down := (TwoBoneIK.bone_world_position(_skeleton, _pelvis) - chest).normalized() if _pelvis >= 0 else Vector3.DOWN
 	for arm in [right_arm, left_arm]:
 		if arm.is_bound():
-			arm.solve(_skeleton, torso_down, _outward(arm, chest, torso_down))
+			arm.solve(_skeleton, torso_down, _outward(arm, chest, torso_down), arm == left_arm)
 	arms_processed.emit()
 
 

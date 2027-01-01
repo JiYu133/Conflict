@@ -9,13 +9,13 @@ class_name MedicalEnums
 
 ## 身体部位 ID（10 部位：头、躯干、上臂×2、前臂×2、大腿×2、小腿×2）
 enum BodyPartId {
-	HEAD,            ## 头部：单发高 severity 即致命，爆头判定来源
-	TORSO,           ## 躯干：累积伤最高容忍度，多发也可致命
+	HEAD,
+	TORSO,
 	LEFT_UPPER_ARM,  ## 左上臂
 	LEFT_FOREARM,    ## 左前臂
 	RIGHT_UPPER_ARM, ## 右上臂
 	RIGHT_FOREARM,   ## 右前臂
-	LEFT_THIGH,      ## 左大腿：含股动脉，动脉出血阈值与头/躯干相同
+	LEFT_THIGH,      ## 左大腿：含股动脉
 	LEFT_CALF,       ## 左小腿
 	RIGHT_THIGH,     ## 右大腿：同左大腿
 	RIGHT_CALF,      ## 右小腿
@@ -31,13 +31,22 @@ enum DamageType {
 	FIRE,       ## 火焰：P4 BURN 伤口，当前同 BLUNT_TRAUMA 处理
 }
 
-## 玩家整体生理状态（驱动 HUD 显示和行动能力）
+## Summary for existing consumers. HealthSystem exposes consciousness and function separately.
 enum HealthState {
 	HEALTHY,      ## 无伤
 	INJURED,      ## 受伤，仍可行动
 	CRITICAL,     ## 严重失血或关键部位受创，运动受限（P4 乘数生效）
 	UNCONSCIOUS,  ## 失去意识；controllable = false，is_alive = true（P3）
 	DEAD,         ## 死亡；触发 ragdoll 和死亡屏幕
+}
+
+enum DeathCause {
+	NONE,
+	CATASTROPHIC_BRAIN_INJURY,
+	HEMORRHAGE,
+	CIRCULATORY_FAILURE,
+	RESPIRATORY_FAILURE,
+	EXTERNAL,
 }
 
 ## 伤口类型
@@ -69,7 +78,7 @@ enum StructureType {
 enum OrganState {
 	INTACT,     ## 完好
 	DAMAGED,    ## 受损：内出血 + 机能惩罚
-	DESTROYED,  ## 摧毁：重度内出血；关键器官（心/脑）直接致死
+	DESTROYED,  ## 摧毁：重度内出血和相应器官失能
 }
 
 ## 治疗方式

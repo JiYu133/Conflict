@@ -64,32 +64,37 @@ static func resolve(
 	info.amount = energy_joules
 	info.type = damage_type
 	info.hit_position = ray_result.get("position", Vector3.ZERO)
-	if travel_dir != Vector3.ZERO:
-		info.direction = travel_dir
+	if travel_dir.is_finite() and not travel_dir.is_zero_approx():
+		info.direction = travel_dir.normalized()
 	else:
 		# normal 指向外（离开碰撞体），取反近似弹头入射方向
-		info.direction = ray_result.get("normal", Vector3.ZERO) * -1.0
+		var normal: Vector3 = ray_result.get("normal", Vector3.ZERO)
+		info.direction = -normal.normalized() if normal.is_finite() else Vector3.ZERO
+		info.wound_direction_inferred = true
 	info.source = source
 
 	var collider = ray_result.get("collider", null)
 	info.body_part = _resolve_part_from_collider(collider)
-	_fill_wound_channel(info, collider)
+	_fill_wound_channel(info, collider, ray_result.has("position"))
 	return info
 
 
 ## P2：把世界空间命中信息转换到 hitbox 局部空间，供 AnatomySolver
 ## 做伤道-结构相交测试。仅存活时命中 BodyHitbox 才有伤道信息；
 ## 布娃娃（PhysicalBone3D）命中的是尸体，无需解剖判定。
-static func _fill_wound_channel(info: DamageInfo, collider: Object) -> void:
-	if not (collider is BodyHitbox) or info.direction == Vector3.ZERO:
+static func _fill_wound_channel(info: DamageInfo, collider: Object, has_hit_position: bool) -> void:
+	if not (collider is BodyHitbox):
 		return
 	var hitbox := collider as BodyHitbox
-	var xf: Transform3D = hitbox.global_transform
-	info.local_entry = xf.affine_inverse() * info.hit_position
-	info.local_direction = (xf.basis.inverse() * info.direction).normalized()
 	var attach := hitbox.get_parent()
 	if attach is BoneAttachment3D:
 		info.anchor_bone = (attach as BoneAttachment3D).bone_name
+	if not has_hit_position or info.direction.is_zero_approx() or not info.hit_position.is_finite() \
+			or info.type not in [MedicalEnums.DamageType.BULLET, MedicalEnums.DamageType.FRAGMENT]:
+		return
+	var xf: Transform3D = hitbox.global_transform
+	info.local_entry = xf.affine_inverse() * info.hit_position
+	info.local_direction = (xf.basis.inverse() * info.direction).normalized()
 
 
 static func _resolve_part_from_collider(collider: Object) -> MedicalEnums.BodyPartId:

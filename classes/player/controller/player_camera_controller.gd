@@ -87,6 +87,9 @@ var _stiffness_v: float = 120.0
 var _recoil_component: RecoilComponent = null
 var _recoil_pitch_spring := CameraSpring1D.new()
 var _recoil_yaw_spring := CameraSpring1D.new()
+var _recoil_roll_spring := CameraSpring1D.new()
+var _recoil_body_spring := CameraSpring1D.new()
+var _applied_body_recoil := Vector3.ZERO
 
 var _sway_pivot: Node3D = null
 var _weapon_presentation: WeaponPresentationController
@@ -134,8 +137,6 @@ var _ragdoll_head_from_physical: Transform3D = Transform3D.IDENTITY
 var _ragdoll_head_conversion_valid: bool = false
 ## 将模型头骨骼朝向转换为死亡前玩家相机朝向，避免导入模型轴向差异造成镜头反向。
 var _ragdoll_head_to_camera_basis: Basis = Basis.IDENTITY
-var _ragdoll_camera_original_parent: Node = null
-var _ragdoll_camera_original_transform: Transform3D = Transform3D.IDENTITY
 
 # ADS
 var _is_ads: bool = false
@@ -219,15 +220,7 @@ func enable_camera() -> void:
 	_reset_recoil_camera()
 
 	if _ragdoll_skeleton:
-		# 恢复死亡前的真实父节点；部分模型使用自带 Camera3D，并没有 CameraMount。
-		# The live camera is kept under the player so model-root stance offsets do
-		# not move it after the controller has written its global transform.
-		var restore_parent := _player if is_instance_valid(_player) else _ragdoll_camera_original_parent
-		if is_instance_valid(_active_camera) and is_instance_valid(restore_parent):
-			if _active_camera.get_parent():
-				_active_camera.get_parent().remove_child(_active_camera)
-			restore_parent.add_child(_active_camera)
-			_active_camera.transform = _ragdoll_camera_original_transform
+		if is_instance_valid(_active_camera):
 			_active_camera.current = true
 		_clear_ragdoll_camera_binding()
 		_sync_springs_to_head()
@@ -252,13 +245,25 @@ func enable_camera() -> void:
 		_active_camera.fov = _camera_config.fov
 		_active_camera.near = _camera_config.near_plane
 
-	_bone_attachment = _find_bone_attachment()
-	_eye_anchor = _bone_attachment.find_child("EyeAnchor", true, false) as Node3D if _bone_attachment else null
+	bind_head_attachment()
 	if _bone_attachment:
 		_logger.info("Camera", "Head BoneAttachment found: " + _bone_attachment.bone_name)
 	else:
 		_logger.warn("Camera", "Head BoneAttachment not found, using fallback position")
 	_sync_springs_to_head()
+
+
+func bind_head_attachment() -> void:
+	_bone_attachment = _find_bone_attachment()
+	_eye_anchor = _bone_attachment.find_child("EyeAnchor", true, false) as Node3D if _bone_attachment else null
+
+
+func get_ai_eye_position() -> Vector3:
+	if is_instance_valid(_bone_attachment):
+		return _player.to_global(_get_head_local_position())
+	var stance := _player.stance_controller.get_stance_value()
+	# BasePlayer's origin is at the capsule centre.
+	return _player.global_position + Vector3.UP * lerpf(0.6, 0.35, stance)
 
 
 func disable_camera(skeleton: Skeleton3D = null) -> void:
@@ -283,17 +288,11 @@ func disable_camera(skeleton: Skeleton3D = null) -> void:
 	# 预制 PhysicalBone3D 在模型初始化时已经存在，先立即缓存；
 	# 物理启动信号后仍会再次检查，兼容导入器延迟绑定。
 	_ragdoll_head_bone = _find_physical_bone_for_bone_or_ancestor(skeleton, head_idx)
-	_cache_ragdoll_head_conversion()
+	_cache_ragdoll_head_conversion(true)
 
-	# 把摄像机移到场景根，脱离所有会移动的父节点，确保每帧直接写 global_transform 生效
-	if is_instance_valid(_active_camera) and get_tree():
-		var saved_xform := _active_camera.global_transform
-		_ragdoll_camera_original_parent = _active_camera.get_parent()
-		_ragdoll_camera_original_transform = _active_camera.transform
-		if _active_camera.get_parent():
-			_active_camera.get_parent().remove_child(_active_camera)
-		get_tree().root.add_child(_active_camera)
-		_active_camera.global_transform = saved_xform
+	# Keep the active camera with the player when the scene detaches or unloads.
+	if is_instance_valid(_active_camera):
+		_reparent_camera_to_player(_active_camera)
 		_active_camera.current = true
 	if not is_instance_valid(_ragdoll_head_bone):
 		_logger.warn("Camera", "Ragdoll camera waiting for PhysicalBone3D: " + skeleton.get_bone_name(head_idx))
@@ -312,7 +311,7 @@ func on_ragdoll_physics_started() -> void:
 	if not _ragdoll_head_conversion_valid and is_instance_valid(_ragdoll_head_bone):
 		# 兼容导入器延迟填充 bone_name：此时骨架已开始由物理驱动，
 		# 当前骨架姿态可用于建立一次性的头部/物理父骨骼相对变换。
-		_cache_ragdoll_head_conversion()
+		_cache_ragdoll_head_conversion(false)
 	if _ragdoll_head_bone:
 		_logger.info("Camera", "Ragdoll head bone found: " + _ragdoll_head_bone.name)
 	else:
@@ -321,13 +320,14 @@ func on_ragdoll_physics_started() -> void:
 
 ## 缓存当前头部相对物理骨骼的变换。
 ## 这样模型只制作到 Neck 的布娃娃时，头部仍会随颈部的旋转一起翻滚。
-func _cache_ragdoll_head_conversion() -> void:
+func _cache_ragdoll_head_conversion(capture_camera_basis: bool) -> void:
 	if not is_instance_valid(_ragdoll_skeleton):
 		return
 	var head_pose := _ragdoll_skeleton.get_bone_global_pose(_ragdoll_bone_idx)
 	var head_world := _ragdoll_skeleton.global_transform * head_pose
-	var camera_basis := _active_camera.global_basis.orthonormalized() if is_instance_valid(_active_camera) else Basis.IDENTITY
-	_ragdoll_head_to_camera_basis = head_world.basis.orthonormalized().inverse() * camera_basis
+	if capture_camera_basis:
+		var camera_basis := _active_camera.global_basis.orthonormalized() if is_instance_valid(_active_camera) else Basis.IDENTITY
+		_ragdoll_head_to_camera_basis = head_world.basis.orthonormalized().inverse() * camera_basis
 	if is_instance_valid(_ragdoll_head_bone):
 		_ragdoll_head_from_physical = _ragdoll_head_bone.global_transform.affine_inverse() * head_world
 		_ragdoll_head_conversion_valid = true
@@ -426,8 +426,8 @@ func _clear_ragdoll_camera_binding() -> void:
 	_ragdoll_head_from_physical = Transform3D.IDENTITY
 	_ragdoll_head_conversion_valid = false
 	_ragdoll_head_to_camera_basis = Basis.IDENTITY
-	_ragdoll_camera_original_parent = null
-	_ragdoll_camera_original_transform = Transform3D.IDENTITY
+	if is_instance_valid(_look_controller):
+		_look_controller.reset_incapacitated_look()
 
 
 func _find_camera_nodes() -> void:
@@ -523,6 +523,9 @@ func _find_bone_attachment() -> BoneAttachment3D:
 # 每帧更新（核心）
 # ============================================================
 func _process(delta: float) -> void:
+	if is_instance_valid(_player) and _player.is_ai_player:
+		_update_ads(delta)
+		return
 	if not _active_camera or not _camera_config:
 		return
 
@@ -554,7 +557,10 @@ func _process(delta: float) -> void:
 			# 死亡和昏迷都严格跟随布娃娃头部，完整保留物理位移、滚转和姿态。
 			# 仅保留一次性轴向转换，用于适配模型头骨骼与相机前方向的差异。
 			var camera_basis := (head_xform.basis.orthonormalized() * _ragdoll_head_to_camera_basis).orthonormalized()
+			if is_instance_valid(_look_controller):
+				camera_basis *= _look_controller.get_incapacitated_look_basis(delta)
 			_active_camera.global_position = head_xform.origin
+			_applied_body_recoil = Vector3.ZERO
 			_active_camera.global_basis = camera_basis
 			return
 
@@ -565,7 +571,6 @@ func _process(delta: float) -> void:
 	_update_ads(delta)
 	if _update_prone_roll_head_camera():
 		return
-
 	# 1. 读取头部在玩家局部空间的位置（弹簧不感知玩家旋转，只过滤动画位移）
 	var head_local := _get_head_local_position()
 
@@ -586,7 +591,7 @@ func _process(delta: float) -> void:
 		# imported turn clips move the head vertically; letting that motion enter
 		# the camera spring produces a visible crouch/prone view bump.
 		_turn_height_local_y = (
-			_player.global_transform.affine_inverse() * _active_camera.global_position
+			_player.to_local(_active_camera.global_position - _applied_body_recoil)
 		).y
 		_spring_y.position = _turn_height_local_y
 		_spring_y.velocity = 0.0
@@ -606,11 +611,13 @@ func _process(delta: float) -> void:
 	)
 
 	# 3. 局部空间转全局——玩家旋转正确携带，鼠标转头不触发弹簧。
-	_active_camera.global_position = _player.global_transform * filtered_local
+	var body_displacement := _recoil_body_spring.position
+	_applied_body_recoil = Basis(Vector3.UP, get_view_yaw()) * Vector3(0.0, -body_displacement * 0.28, body_displacement)
+	_active_camera.global_position = _player.global_transform * filtered_local + _applied_body_recoil
 	_active_camera.global_rotation = Vector3(
 		get_vertical_angle() + _pain_pitch + _recoil_pitch_spring.position,
 		get_view_yaw() + _recoil_yaw_spring.position,
-		_pain_roll - _lean_angle
+		_pain_roll - _lean_angle + _recoil_roll_spring.position
 	)
 
 
@@ -626,8 +633,9 @@ func _should_lock_turn_in_place_height() -> bool:
 # ============================================================
 func _get_head_local_position() -> Vector3:
 	if is_instance_valid(_eye_anchor) and is_instance_valid(_player):
+		# Sample the unmodified head here, before the free-look modifier renders.
 		_bone_attachment.on_skeleton_update()
-		return _player.global_transform.affine_inverse() * _eye_anchor.global_position
+		return _player.to_local(_eye_anchor.global_position)
 	if _bone_attachment and is_instance_valid(_bone_attachment) and is_instance_valid(_player):
 		var bone_local := _player.global_transform.affine_inverse() * _bone_attachment.global_position
 		return bone_local + _camera_config.head_offset
@@ -642,13 +650,23 @@ func get_eye_position_for_head_pose(head_pose: Transform3D) -> Vector3:
 	return head_pose.origin + _player.global_basis * _camera_config.head_offset
 
 
+## The weapon follows the base aim while the rendered view can turn independently.
+func get_weapon_view_transform() -> Transform3D:
+	var view := _active_camera.global_transform
+	view.origin -= _applied_body_recoil
+	if _head_spring_enabled and not _prone_roll_head_tracking:
+		view.basis = Basis.from_euler(Vector3(get_base_vertical_angle() + _pain_pitch,
+			get_base_view_yaw(), _pain_roll - _lean_angle))
+	return view
+
+
 func apply_lean_pose(angle: float, wall_limited: bool = false, eye_world_position: Vector3 = Vector3.ZERO) -> void:
 	if not wall_limited and is_equal_approx(_lean_angle, angle):
 		return
 	_lean_angle = angle
 	if not is_instance_valid(_active_camera) or not _head_spring_enabled:
 		return
-	_active_camera.global_rotation.z = _pain_roll - _lean_angle
+	_active_camera.global_rotation.z = _pain_roll - _lean_angle + _recoil_roll_spring.position
 	if wall_limited:
 		# The camera spring can still point to the previous leaned position.
 		# Snap it to the collision-checked eye while near the obstacle.
@@ -660,6 +678,7 @@ func apply_lean_pose(angle: float, wall_limited: bool = false, eye_world_positio
 		_spring_y.velocity = 0.0
 		_spring_z.velocity = 0.0
 		_active_camera.global_position = eye_world_position
+		_applied_body_recoil = Vector3.ZERO
 
 
 ## 响应姿态变化，更新摄像机眼部目标高度
@@ -769,6 +788,10 @@ func _on_physical_recoil_applied(recoil_data: Dictionary) -> void:
 		return
 	_recoil_pitch_spring.velocity += angular_velocity.x
 	_recoil_yaw_spring.velocity += angular_velocity.y
+	_recoil_roll_spring.velocity += angular_velocity.x * _camera_config.recoil_roll_gain
+	var linear_impulse: Vector3 = recoil_data.get("linear_impulse_local", Vector3.ZERO)
+	if linear_impulse.is_finite():
+		_recoil_body_spring.velocity += maxf(linear_impulse.z, 0.0) * _camera_config.recoil_body_impulse_gain
 
 
 func _update_recoil_camera(delta: float) -> void:
@@ -778,8 +801,18 @@ func _update_recoil_camera(delta: float) -> void:
 	_recoil_pitch_spring.damping = _camera_config.recoil_pitch_damping
 	_recoil_yaw_spring.stiffness = _camera_config.recoil_yaw_stiffness
 	_recoil_yaw_spring.damping = _camera_config.recoil_yaw_damping
+	_recoil_roll_spring.stiffness = 245.0
+	_recoil_roll_spring.damping = 24.0
+	_recoil_body_spring.stiffness = 500.0
+	_recoil_body_spring.damping = 42.0
 	_recoil_pitch_spring.update(delta, 0.0)
 	_recoil_yaw_spring.update(delta, 0.0)
+	_recoil_roll_spring.update_head_position(delta, 0.0)
+	_recoil_body_spring.update_head_position(delta, 0.0)
+	var body_limit := _camera_config.recoil_body_max_distance
+	_recoil_body_spring.position = clampf(_recoil_body_spring.position, -body_limit, body_limit)
+	var roll_limit := deg_to_rad(_camera_config.recoil_max_roll_degrees)
+	_recoil_roll_spring.position = clampf(_recoil_roll_spring.position, -roll_limit, roll_limit)
 	_recoil_pitch_spring.position = clampf(
 		_recoil_pitch_spring.position,
 		-_camera_config.recoil_max_pitch_rad,
@@ -797,6 +830,10 @@ func _reset_recoil_camera() -> void:
 	_recoil_pitch_spring.velocity = 0.0
 	_recoil_yaw_spring.position = 0.0
 	_recoil_yaw_spring.velocity = 0.0
+	_recoil_roll_spring.position = 0.0
+	_recoil_roll_spring.velocity = 0.0
+	_recoil_body_spring.position = 0.0
+	_recoil_body_spring.velocity = 0.0
 
 
 # ============================================================
@@ -922,13 +959,14 @@ func _update_prone_roll_head_camera() -> bool:
 	if not _prone_roll_head_tracking:
 		# Cache the rendered eye point relative to the skull so takeover has no
 		# positional or rotational jump, then follow the animated skull rigidly.
-		_prone_roll_eye_offset = head_xform.affine_inverse() * _active_camera.global_position
+		_prone_roll_eye_offset = head_xform.affine_inverse() * (_active_camera.global_position - _applied_body_recoil)
 		_prone_roll_head_to_camera_basis = (
 			head_xform.basis.orthonormalized().inverse()
 			* _active_camera.global_basis.orthonormalized()
 		).orthonormalized()
 		_prone_roll_head_tracking = true
 	_active_camera.global_position = head_xform * _prone_roll_eye_offset
+	_applied_body_recoil = Vector3.ZERO
 	_active_camera.global_basis = (
 		head_xform.basis.orthonormalized() * _prone_roll_head_to_camera_basis
 	).orthonormalized()
@@ -956,37 +994,18 @@ func get_free_yaw_offset() -> float:
 
 
 func get_view_yaw() -> float:
-	if is_instance_valid(_player) and _player.is_ai_player:
-		return _player.rotation.y
 	return _look_controller.get_view_yaw() if is_instance_valid(_look_controller) else 0.0
 
 
 func get_base_view_yaw() -> float:
-	if is_instance_valid(_player) and _player.is_ai_player:
-		return _player.rotation.y
 	return _look_controller.get_base_yaw() if is_instance_valid(_look_controller) else _view_yaw
 
 func get_body_yaw_offset() -> float:
-	if is_instance_valid(_player) and _player.is_ai_player:
-		return 0.0
 	return _look_controller.get_body_yaw_offset() if is_instance_valid(_look_controller) else 0.0
 
 
 func get_visual_body_yaw_offset() -> float:
-	if is_instance_valid(_player) and _player.is_ai_player:
-		return 0.0
 	return _look_controller.get_visual_body_yaw_offset() if is_instance_valid(_look_controller) else get_body_yaw_offset()
 
 func get_view_basis() -> Basis:
-	if is_instance_valid(_player) and _player.is_ai_player:
-		return Basis(Vector3.UP, _player.rotation.y)
 	return _look_controller.get_movement_basis() if is_instance_valid(_look_controller) else Basis(Vector3.UP, _view_yaw)
-
-
-## AI has no active camera, but its procedural skeleton still consumes view state.
-func set_ai_view_angles(yaw: float, pitch: float) -> void:
-	if not is_instance_valid(_player) or not _player.is_ai_player:
-		return
-	_view_yaw = yaw
-	var pitch_limit := _camera_config.max_vertical_angle if _camera_config else 1.4
-	_vertical_angle = clampf(pitch, -pitch_limit, pitch_limit)

@@ -246,6 +246,13 @@ func release_trigger() -> void:
 	fire_control.release_trigger()
 
 
+## Clear firing intent when the player loses control, including a queued burst.
+func cancel_trigger_input() -> void:
+	_burst_remaining = 0
+	if trigger_held:
+		release_trigger()
+
+
 ## 释放空仓挂机枪机，由武器协调弹药、枪机和循环状态。
 func release_bolt() -> bool:
 	if not bolt_component or not bolt_component.is_held_open():
@@ -695,8 +702,9 @@ func _spawn_projectile() -> void:
 		GlobalLogger.warn("BaseWeapon", "[%s] 未装枪管，无法计算弹道" % config.weapon_name)
 		return
 
-	var muzzle := _get_muzzle_position()
-	var shot_dir := _get_muzzle_direction()
+	var muzzle_transform := get_muzzle_transform()
+	var muzzle := muzzle_transform.origin
+	var shot_dir := -muzzle_transform.basis.z.normalized()
 
 	if config and config.use_ballistic_simulation:
 		BallisticProjectileSystem.get_or_create(get_tree()).spawn(
@@ -704,6 +712,7 @@ func _spawn_projectile() -> void:
 		)
 	else:
 		Projectile.fire_hitscan(muzzle, shot_dir, barrel, self, world, exclusions)
+	get_tree().call_group(&"muzzle_blast_receivers", &"on_muzzle_blast", muzzle, shot_dir, world)
 
 
 ## 枪口世界坐标（武器局部 -Z 方向延伸 weapon_length）
@@ -712,11 +721,15 @@ func get_muzzle_position() -> Vector3:
 
 
 func _get_muzzle_position() -> Vector3:
+	return get_muzzle_transform().origin
+
+
+func get_muzzle_transform() -> Transform3D:
 	var muzzle_marker := find_child("Muzzle", true, false) as Node3D
 	if muzzle_marker:
-		return muzzle_marker.global_position
+		return muzzle_marker.global_transform
 	var muzzle_offset: float = config.weapon_length if config else 0.7
-	return global_position + global_basis.z * -muzzle_offset
+	return global_transform.translated_local(Vector3(0.0, 0.0, -muzzle_offset))
 
 
 ## 枪口方向完全由枪口 Marker 的 -Z 轴决定；没有 Marker 时使用武器根节点 -Z 轴。
@@ -725,10 +738,7 @@ func get_muzzle_direction() -> Vector3:
 
 
 func _get_muzzle_direction() -> Vector3:
-	var muzzle_marker := find_child("Muzzle", true, false) as Node3D
-	if muzzle_marker:
-		return (-muzzle_marker.global_basis.z).normalized()
-	return (-global_basis.z).normalized()
+	return -get_muzzle_transform().basis.z.normalized()
 
 
 ## 收集射手自身的物理 RID（胶囊体 + 全部 BodyHitbox），

@@ -18,11 +18,12 @@
 
 [sub_resource type="Resource" id="Resource_lean"]
 script = ExtResource("14_lean")
+lean_speed_degrees = 75.0
+return_speed_degrees = 90.0
 
 [sub_resource type="Resource" id="Resource_brjvt"]
 script = ExtResource("13_t0cxy")
-sprint_cost_per_sec = 15.0
-jump_cost = 10.0
+sprint_cost_per_sec = 10.0
 metadata/_custom_type_script = "uid://vpccxvdior7v"
 
 [resource]

@@ -7,12 +7,17 @@ const SETTINGS_SERVICE_SCRIPT := preload("res://classes/services/settings_servic
 const CONTROL_STATE_SCRIPT := preload("res://classes/player/system/player_control_state.gd")
 const DEATH_BLOOD_EFFECT_SCRIPT := preload("res://classes/player/medical/death_blood_effect.gd")
 const WEAPON_DROP_SYSTEM_SCRIPT := preload("res://classes/player/system/weapon_drop_system.gd")
+const GRASS_CONTACT_SCRIPT := preload("res://classes/player/system/player_grass_contact.gd")
+const AIM_TREMOR_CONTROLLER_SCRIPT := preload("res://classes/player/controller/aim_tremor_controller.gd")
 
 enum Faction { RU, UA, None }
 
 signal died
 signal revived
 signal ai_runtime_ready
+signal near_miss_received(strength: float)
+@warning_ignore("unused_signal")
+signal faction_changed(new_faction: Faction)
 
 @export_group("Configuration")
 @export var player_config: PlayerConfig
@@ -28,6 +33,10 @@ signal ai_runtime_ready
 		if is_alive == value:
 			return
 		is_alive = value
+		_near_miss_epoch += 1
+		# Control loss can cancel ADS before the died signal is emitted.
+		if not value and weapon_drop_system:
+			weapon_drop_system.drop_current_weapon()
 		if control_state:
 			control_state.set_alive(value)
 		if value:
@@ -47,13 +56,22 @@ signal ai_runtime_ready
 ## 从开始切换到布娃娃到恢复角色期间，暂停正常移动。
 var is_ragdolled: bool = false
 
+enum RescueStatus { NONE, INCAPACITATED, UNCONSCIOUS }
+
+var _medically_unconscious := false
+var _rescue_dragged := false
+
 const CONTROL_LOCK_PAUSE := "pause_menu"
 const CONTROL_LOCK_FREE_CAMERA := "free_camera"
 const CONTROL_LOCK_WEAPON_MOD := "weapon_mod_menu"
-const CONTROL_LOCK_UNCONSCIOUS := "unconscious"
+const CONTROL_LOCK_MEDICAL_INCAPACITATION := "unconscious"
+const CONTROL_LOCK_UNCONSCIOUS := CONTROL_LOCK_MEDICAL_INCAPACITATION
 const CONTROL_LOCK_SETTINGS := "settings_menu"
 const MOUSE_OWNER_CAMERA := "player_camera"
 const CONTROL_LOCK_CONSOLE := "console"
+const CONTROL_LOCK_RADIAL_MENU := "radial_menu"
+const NEAR_MISS_TARGET_GROUP := &"local_near_miss_target"
+var _near_miss_epoch: int = 0
 const CONTROL_LOCK_MEDICAL := "medical_treatment"
 
 var control_state: PlayerControlState
@@ -68,6 +86,7 @@ var look_controller: PlayerLookController
 var camera_controller: PlayerCameraController
 var weapon_presentation_controller: WeaponPresentationController
 var aim_breathing_controller: AimBreathingController
+var aim_tremor_controller: AIM_TREMOR_CONTROLLER_SCRIPT
 var weapon_obstruction_detector: WeaponObstructionDetector
 var optic_render_controller: OpticRenderController
 var ragdoll_system: PlayerRagdollSystem
@@ -110,6 +129,7 @@ var _ai_test_fire_override: int = -1 # -1=AI control, 0=forced release, 1=forced
 
 func _ready() -> void:
 	_initialize_subsystems()
+	_create_subsystem(GRASS_CONTACT_SCRIPT.new(), "GrassContact")
 
 	# 物理参数：防止无输入时滑行
 	floor_stop_on_slope = true
@@ -127,9 +147,30 @@ func _ready() -> void:
 
 
 func _notification(what: int) -> void:
-	if what == NOTIFICATION_APPLICATION_FOCUS_OUT and lean_controller:
-		lean_controller.reset()
-		camera_controller.apply_lean_pose(0.0)
+	if what == NOTIFICATION_APPLICATION_FOCUS_OUT:
+		if look_controller:
+			look_controller.cancel_incapacitated_look_motion()
+		if lean_controller:
+			lean_controller.reset()
+			camera_controller.apply_lean_pose(0.0)
+
+
+func _exit_tree() -> void:
+	_near_miss_epoch += 1
+	_rescue_dragged = false
+	if is_instance_valid(look_controller):
+		look_controller.reset_incapacitated_look()
+	if is_instance_valid(aim_tremor_controller):
+		aim_tremor_controller.reset()
+
+
+func get_near_miss_epoch() -> int:
+	return _near_miss_epoch
+
+
+func notify_near_miss(strength: float) -> void:
+	if is_alive:
+		near_miss_received.emit(strength)
 
 
 func begin_deferred_model_load() -> void:
@@ -181,9 +222,11 @@ func _create_core_subsystems() -> void:
 	weapon_manager = _create_subsystem(WeaponManager.new(), "WeaponManager")
 	weapon_presentation_controller = _create_subsystem(WeaponPresentationController.new(), "WeaponPresentationController") as WeaponPresentationController
 	aim_breathing_controller = _create_subsystem(AimBreathingController.new(), "AimBreathingController") as AimBreathingController
+	aim_tremor_controller = _create_subsystem(AIM_TREMOR_CONTROLLER_SCRIPT.new(), "AimTremorController") as AIM_TREMOR_CONTROLLER_SCRIPT
 	weapon_obstruction_detector = _create_subsystem(WeaponObstructionDetector.new(), "WeaponObstructionDetector") as WeaponObstructionDetector
 	weapon_drop_system = _create_subsystem(WEAPON_DROP_SYSTEM_SCRIPT.new(), "WeaponDropSystem") as WeaponDropSystem
 	animation_controller = _create_subsystem(PlayerAnimationController.new(), "AnimationController")
+	# Prepare pose weights before the composition root forwards them to spine and IK.
 	animation_controller.process_priority = -5
 	turn_controller = _create_subsystem(PlayerTurnController.new(), "TurnController")
 	health_system = _create_subsystem(HealthSystem.new(), "HealthSystem")
@@ -230,14 +273,16 @@ func _initialize_weapon_controllers() -> void:
 	var aim_config := player_config.aim_config if player_config else null
 	camera_controller.set_aim_config(aim_config)
 	aim_breathing_controller.initialize(aim_config, _get_aim_breathing_state)
+	aim_tremor_controller.initialize(aim_config, health_system.get_aim_tremor_factors)
 	camera_controller.ads_blend_changed.connect(animation_controller.set_ads_idle_blend)
 	aim_breathing_controller.process_priority = -10
+	aim_tremor_controller.process_priority = -10
 	weapon_manager.weapon_changed.connect(weapon_presentation_controller.bind_weapon)
 	camera_controller.set_weapon_presentation_controller(weapon_presentation_controller)
 	weapon_obstruction_detector.initialize(self, _get_weapon_probe_origin, _get_weapon_probe_muzzle,
 		weapon_presentation_controller.get_obstruction_probe_radius)
-	weapon_obstruction_detector.obstruction_changed.connect(weapon_presentation_controller.set_obstruction_target)
-	weapon_manager.set_fire_gate(_is_weapon_path_clear)
+	weapon_obstruction_detector.obstruction_changed.connect(_on_weapon_obstruction_changed)
+	weapon_manager.set_fire_gate(_can_fire_weapon)
 	# Advance ADS before animation and weapon presentation read the blend.
 	camera_controller.process_priority = -20
 	if optic_render_controller:
@@ -301,6 +346,7 @@ func _create_ui_subsystems() -> void:
 		return
 	screen_effects = _create_subsystem(PlayerScreenEffects.new(), "ScreenEffects")
 	screen_effects.initialize(self, settings_service)
+	add_to_group(NEAR_MISS_TARGET_GROUP)
 
 	# 医疗治疗组件：节点名 "MedicalTreatment" 被 encounter_prototype 按路径读取，须留在玩家下。
 	medical_treatment_component = _create_subsystem(preload("res://classes/encounter/medical_treatment_component.gd").new(), "MedicalTreatment") as MedicalTreatmentComponent
@@ -328,6 +374,7 @@ func _create_subsystem(subsystem: Node, node_name: String) -> Node:
 
 
 func _connect_signals() -> void:
+	control_state.control_changed.connect(_on_control_changed)
 	model_manager.model_loaded.connect(_on_model_loaded)
 	model_manager.model_unloaded.connect(turn_controller.cancel_turn_and_blend)
 	if not is_ai_player:
@@ -342,14 +389,19 @@ func _connect_signals() -> void:
 	stance_controller.prone_transition_changed.connect(_on_prone_transition_changed)
 	collision_controller.transition_blocked.connect(stance_controller.reject_collision_transition)
 	weapon_manager.aim_input_requested.connect(_request_aim)
+	weapon_manager.weapon_fired.connect(_on_equipped_weapon_fired)
 	movement_controller.started_sprinting.connect(weapon_manager.on_owner_started_sprinting)
 	# 跳跃 → 即时扣除体力；持续消耗和恢复由体力系统读取实际移动状态。
 	movement_controller.jumped.connect(stamina_system.on_jumped)
 	stamina_system.became_exhausted.connect(movement_controller.on_stamina_exhausted)
+	near_miss_received.connect(aim_tremor_controller.add_near_miss_pressure)
+	died.connect(aim_tremor_controller.reset)
+	revived.connect(aim_tremor_controller.reset)
 	if screen_effects:
+		near_miss_received.connect(screen_effects.add_suppression)
 		health_system.damage_taken.connect(screen_effects._on_damage_taken)
 		health_system.pain_changed.connect(screen_effects._on_pain_changed)
-		stamina_system.stamina_changed.connect(screen_effects._on_stamina_changed)
+		died.connect(screen_effects.on_player_died)
 	# 受击反馈：本期唯一接入点。力系统消费 damage_taken，
 	# 姿态偏移由 ForceBodyModifier 叠加，冲量缓存供布娃娃消费。
 	health_system.damage_taken.connect(force_receiver.apply_impact)
@@ -374,6 +426,7 @@ func _on_model_loaded(model: Node3D) -> void:
 	_bind_skeleton_systems()
 	if is_ai_player:
 		model_manager.configure_world_visuals()
+		camera_controller.bind_head_attachment()
 	else:
 		camera_controller.activate_model_camera()
 	_setup_weapon_mount(weapon_mount, model)
@@ -382,7 +435,8 @@ func _on_model_loaded(model: Node3D) -> void:
 		free_camera_controller.initialize(self, camera_controller)
 	if is_ragdolled:
 		_bind_ragdoll_camera()
-		ragdoll_system.enable_deferred()
+		ragdoll_system.enable_deferred(PlayerRagdollSystem.DeathType.GENERIC, Vector3.ZERO,
+			0.0, 0.0, MedicalEnums.DamageType.FALL, Vector3.ZERO, not is_alive)
 
 
 func _activate_animation_and_controllers() -> void:
@@ -446,6 +500,9 @@ func _setup_weapon_mount(weapon_mount: Node3D, model: Node3D) -> void:
 
 
 func _equip_starting_weapon() -> void:
+	# A model reload rebuilds the mount. Keep the dropped weapon for recovery.
+	if weapon_drop_system.has_dropped_current_weapon():
+		return
 	if player_config and player_config.starting_weapon:
 		_logger.debug("Player", "Initializing player's starting weapon...")
 		if is_ai_player:
@@ -487,9 +544,7 @@ func _mark_ai_runtime_ready() -> void:
 # 输入与逐帧更新
 
 func _process(delta: float) -> void:
-	# AIPlayers are never `controllable` (no local input) but still aim through
-	# the AI bridge, so only a non-controllable human loses ADS here.
-	if weapon_manager and weapon_manager.is_aiming and (not is_alive or not (controllable or is_ai_player)):
+	if weapon_manager.is_aiming and (not can_act_physically() or not (controllable or is_ai_player)):
 		weapon_manager.cancel_aiming()
 	var prone_transitioning := stance_controller.is_prone_transitioning()
 	collision_controller.update_envelope_sampling(
@@ -527,7 +582,12 @@ func _input(event: InputEvent) -> void:
 
 
 func _can_use_local_input() -> bool:
-	return not is_ai_player and is_alive and controllable and not (ui_layer and ui_layer.is_capturing_input())
+	return not is_ai_player and can_act_physically() and controllable and not (ui_layer and ui_layer.is_capturing_input())
+
+
+func _on_control_changed(enabled: bool) -> void:
+	if not enabled and not is_ai_player:
+		weapon_manager.cancel_held_input()
 
 
 func _can_lean() -> bool:
@@ -537,9 +597,17 @@ func _can_lean() -> bool:
 
 
 func _request_aim(enabled: bool) -> void:
+	if enabled and not _is_weapon_path_clear():
+		return
 	if enabled and movement_controller and movement_controller.is_sprinting():
 		movement_controller.suppress_sprint_until_release()
 	weapon_manager.set_aiming(enabled)
+
+
+func _on_equipped_weapon_fired(_weapon: BaseWeapon) -> void:
+	if not is_ai_player and movement_controller.is_sprinting() \
+			and bool(settings_service.get_value("controls/fire_interrupts_sprint", false)):
+		movement_controller.suppress_sprint_until_release()
 
 
 func _on_prone_transition_changed(active: bool) -> void:
@@ -558,39 +626,125 @@ func _sync_pose_geometry() -> void:
 
 # 生命周期
 
+## Medical action gate shared by local input, AI and interactions.
+func can_act_physically() -> bool:
+	return is_alive and not is_ragdolled \
+		and (not health_system or not health_system.is_functionally_incapacitated())
+
+
+func set_medical_incapacitation(incapacitated: bool, impact: DamageInfo = null) -> void:
+	if not incapacitated:
+		_restore_from_incapacitation()
+	elif impact:
+		var direction := impact.direction if impact.direction.is_finite() else Vector3.ZERO
+		var mass := impact.impact_mass_kg if is_finite(impact.impact_mass_kg) else 0.0
+		_enter_incapacitation(direction, impact.amount, mass, impact.type)
+	else:
+		_enter_incapacitation()
+
+
+func set_medical_consciousness(conscious: bool) -> void:
+	if is_alive:
+		_medically_unconscious = not conscious
+		if not conscious and look_controller:
+			look_controller.cancel_incapacitated_look_motion()
+
+
+## Rescue eligibility as presented by the patient. Dead and mobile players return NONE.
+func get_rescue_status() -> RescueStatus:
+	if not is_alive:
+		return RescueStatus.NONE
+	if _medically_unconscious:
+		return RescueStatus.UNCONSCIOUS
+	if has_control_lock(CONTROL_LOCK_MEDICAL_INCAPACITATION):
+		return RescueStatus.INCAPACITATED
+	return RescueStatus.NONE
+
+
+## A rescue interaction can suspend the patient's head look for the duration of a drag.
+func set_rescue_dragged(dragged: bool) -> void:
+	_rescue_dragged = dragged and get_rescue_status() != RescueStatus.NONE
+	if _rescue_dragged and look_controller:
+		look_controller.cancel_incapacitated_look_motion()
+
+
+func can_look_while_incapacitated() -> bool:
+	var camera := camera_controller.get_active_camera() if camera_controller else null
+	return (
+		not is_ai_player and get_rescue_status() == RescueStatus.INCAPACITATED
+		and not _rescue_dragged and is_ragdolled
+		and is_instance_valid(camera) and camera.current
+		and control_state and control_state.is_controllable_ignoring(CONTROL_LOCK_MEDICAL_INCAPACITATION)
+		and not (ui_layer and ui_layer.is_capturing_input())
+		and Input.get_mouse_mode() == Input.MOUSE_MODE_CAPTURED and get_window().has_focus()
+	)
+
+
+func reset_medical_presentation() -> void:
+	_medically_unconscious = false
+	_rescue_dragged = false
+	if look_controller:
+		look_controller.reset_incapacitated_look()
+	if screen_effects:
+		screen_effects.reset_for_spawn()
+	if audio_controller:
+		audio_controller.reset_medical_audio()
+
+
+# 生命周期
+
 func go_unconscious(
 	impact_direction: Vector3 = Vector3.ZERO,
 	impact_energy_j: float = 0.0,
 	impact_mass_kg: float = 0.0,
 	impact_damage_type: MedicalEnums.DamageType = MedicalEnums.DamageType.BULLET
 ) -> void:
-	if not is_alive:
+	_enter_incapacitation(impact_direction, impact_energy_j, impact_mass_kg, impact_damage_type)
+	set_medical_consciousness(false)
+
+
+func _enter_incapacitation(
+	impact_direction: Vector3 = Vector3.ZERO,
+	impact_energy_j: float = 0.0,
+	impact_mass_kg: float = 0.0,
+	impact_damage_type: MedicalEnums.DamageType = MedicalEnums.DamageType.FALL
+) -> void:
+	if not is_alive or has_control_lock(CONTROL_LOCK_MEDICAL_INCAPACITATION):
 		return
-	acquire_control_lock(CONTROL_LOCK_UNCONSCIOUS)
+	var inherited_velocity := velocity
+	weapon_drop_system.drop_current_weapon()
+	acquire_control_lock(CONTROL_LOCK_MEDICAL_INCAPACITATION)
+	if weapon_mod_menu and weapon_mod_menu.is_open():
+		weapon_mod_menu.close()
+	if radial_menu_service and radial_menu_service.is_open():
+		radial_menu_service.close(false)
 	# 停止动画控制器的状态机，防止 AnimationTree 每帧覆盖物理骨骼姿势导致穿地
 	animation_controller.on_unconscious()
 	_activate_ragdoll(
 		PlayerRagdollSystem.DeathType.GENERIC, impact_direction,
-		impact_energy_j, impact_mass_kg, impact_damage_type
+		impact_energy_j, impact_mass_kg, impact_damage_type, inherited_velocity, false
 	)
-	if screen_effects:
-		screen_effects.trigger_unconscious_blur()
-	_logger.info("Player", get_parent().name + " fell unconscious")
 
 
 func regain_consciousness() -> void:
-	if not is_alive or not has_control_lock(CONTROL_LOCK_UNCONSCIOUS):
+	_restore_from_incapacitation()
+	set_medical_consciousness(true)
+
+
+func _restore_from_incapacitation() -> void:
+	if not is_alive or not has_control_lock(CONTROL_LOCK_MEDICAL_INCAPACITATION):
 		return
+	if health_system and health_system.is_functionally_incapacitated():
+		return
+	_rescue_dragged = false
 	_restore_body_from_ragdoll()
+	_clear_forces_for_spawn()
 	animation_controller.resume_locomotion()
-	release_control_lock(CONTROL_LOCK_UNCONSCIOUS)
 	if not is_ai_player:
-		set_controllable(true)
 		camera_controller.enable_camera()
 	collision_controller.set_body_collision_enabled(true)
-	if screen_effects:
-		screen_effects.clear_death_blur()
-	_logger.info("Player", get_parent().name + " regained consciousness")
+	weapon_drop_system.restore_current_weapon()
+	release_control_lock(CONTROL_LOCK_MEDICAL_INCAPACITATION)
 
 
 func die(
@@ -603,8 +757,8 @@ func die(
 	if not is_alive:
 		return
 	var inherited_velocity := velocity
-	weapon_manager.cancel_aiming()
 	is_alive = false
+	_rescue_dragged = false
 	# Recoil and hit pose state must not leak into the ragdoll lifecycle. The
 	# pending impact impulse is kept separately for PlayerRagdollSystem.
 	if force_receiver:
@@ -613,19 +767,18 @@ func die(
 		death_type, impact_direction,
 		impact_energy_j, impact_mass_kg, impact_damage_type, inherited_velocity
 	)
-	if screen_effects:
-		screen_effects.trigger_death_blur()
 	_logger.info("Player", "Player " + get_parent().name + "has died. (type: %d)" % death_type)
 
 
-## 启动布娃娃物理的公共逻辑，die() 和 go_unconscious() 共用
+## Shared activation for incapacitation and death.
 func _activate_ragdoll(
 	death_type: PlayerRagdollSystem.DeathType,
 	impact_direction: Vector3,
 	impact_energy_j: float = 0.0,
 	impact_mass_kg: float = 0.0,
 	impact_damage_type: MedicalEnums.DamageType = MedicalEnums.DamageType.BULLET,
-	inherited_velocity: Vector3 = Vector3.ZERO
+	inherited_velocity: Vector3 = Vector3.ZERO,
+	play_death_animation: bool = true
 ) -> void:
 	if is_ragdolled:
 		return
@@ -639,7 +792,13 @@ func _activate_ragdoll(
 	spine_aim_controller.process_aim(0.0, false)
 	ik_rig.update(0.0, false, false, false)
 	velocity = Vector3.ZERO
+	clear_ai_motion()
+	clear_ai_input()
+	movement_controller.clear_test_motion()
 	clear_ai_player_test_fire()
+	weapon_manager.cancel_held_input()
+	if is_instance_valid(weapon_manager.current_weapon):
+		weapon_manager.current_weapon.interrupt_reload()
 	collision_controller.set_body_collision_enabled(false)
 	# 轻微上移玩家原点，给物理骨骼初始位置留出与地面的间隙，
 	# 防止 Jolt 检测到初始穿插后将骨骼向下弹出
@@ -647,8 +806,15 @@ func _activate_ragdoll(
 	_bind_ragdoll_camera()
 	ragdoll_system.enable_deferred(
 		death_type, impact_direction,
-		impact_energy_j, impact_mass_kg, impact_damage_type, inherited_velocity
+		impact_energy_j, impact_mass_kg, impact_damage_type, inherited_velocity, play_death_animation
 	)
+
+
+func _bind_ragdoll_camera() -> void:
+	if not is_ai_player and camera_controller:
+		camera_controller.disable_camera(model_manager.skeleton)
+		camera_controller.set_ragdoll_camera_shake(true)
+
 
 
 func _bind_ragdoll_camera() -> void:
@@ -667,10 +833,7 @@ func revive() -> void:
 	if not is_ai_player:
 		camera_controller.enable_camera()
 	collision_controller.set_body_collision_enabled(true)
-	if screen_effects:
-		screen_effects.clear_death_blur()
-
-	release_control_lock(CONTROL_LOCK_UNCONSCIOUS)
+	release_control_lock(CONTROL_LOCK_MEDICAL_INCAPACITATION)
 	_clear_forces_for_spawn()
 	is_alive = true
 
@@ -696,7 +859,10 @@ func prepare_for_encounter_spawn(spawn_transform: Transform3D) -> void:
 		revive()
 	elif health_system:
 		health_system.reset_for_spawn()
+		_near_miss_epoch += 1
+		aim_tremor_controller.reset()
 
+	_restore_from_incapacitation()
 	if is_ragdolled:
 		_restore_body_from_ragdoll()
 		animation_controller.resume_locomotion()
@@ -729,7 +895,7 @@ func set_controllable(enabled: bool) -> void:
 ## Debug-only Bot motion bridge. The actual movement remains in the normal
 ## CharacterBody3D movement controller and is therefore visible to ragdoll.
 func set_ai_player_test_motion(world_velocity: Vector3) -> bool:
-	if not is_ai_player or not movement_controller or not is_alive:
+	if not is_ai_player or not movement_controller or not can_act_physically():
 		return false
 	movement_controller.set_test_motion_velocity(world_velocity)
 	return true
@@ -740,11 +906,23 @@ func stop_ai_player_test_motion() -> bool:
 	movement_controller.clear_test_motion()
 	return true
 
+func is_bot_test_motion_active() -> bool:
+	return is_ai_player and movement_controller and movement_controller.is_test_motion_active()
+
+
+## Runtime AI movement bridge. This is separate from the console-only test
+## motion bridge, while still using the normal CharacterBody3D movement path.
+func set_ai_motion(world_velocity: Vector3) -> bool:
+	if not is_ai_player or not movement_controller or not can_act_physically():
+		return false
+	movement_controller.set_ai_motion_velocity(world_velocity)
+	return true
+
 
 ## Runtime AI virtual input. Movement is calculated by the same locomotion
 ## path used by the player, including stance, stamina, injury and acceleration.
 func set_ai_input(world_direction: Vector3, sprinting: bool = false) -> bool:
-	if not is_ai_player or not movement_controller or not is_alive:
+	if not is_ai_player or not movement_controller or not can_act_physically():
 		return false
 	movement_controller.set_ai_input(world_direction, sprinting)
 	return true
@@ -755,18 +933,20 @@ func clear_ai_input() -> void:
 		movement_controller.clear_ai_input()
 
 
-## AI owns body yaw; elevation is consumed by the same spine aim as local view input.
-func set_ai_aim_direction(world_direction: Vector3) -> bool:
-	if not is_ai_player or not is_alive or is_ragdolled or not camera_controller:
+## Virtual mouse input. PlayerTurnController owns body yaw, including turn clips.
+func set_ai_aim_direction(world_direction: Vector3, delta: float = 1.0 / 60.0, speed_degrees: float = 150.0) -> bool:
+	if not is_ai_player or not can_act_physically() or not look_controller:
 		return false
 	if not world_direction.is_finite() or world_direction.is_zero_approx():
 		return false
 	var direction := world_direction.normalized()
 	var horizontal := Vector3(direction.x, 0.0, direction.z)
+	var yaw := look_controller.get_base_yaw()
 	if horizontal.length_squared() > 0.000001:
-		look_at(global_position + horizontal, Vector3.UP)
+		var local_direction := global_basis.orthonormalized().inverse() * horizontal
+		yaw = rotation.y + atan2(-local_direction.x, -local_direction.z)
 	var pitch := atan2(direction.y, horizontal.length())
-	camera_controller.set_ai_view_angles(rotation.y, pitch)
+	look_controller.steer_ai_view(yaw, pitch, deg_to_rad(clampf(speed_degrees, 1.0, 180.0)) * maxf(delta, 0.0))
 	return true
 
 
@@ -775,13 +955,15 @@ func set_ai_fire_input(pressed: bool) -> void:
 		return
 	if _ai_test_fire_override != -1:
 		return
+	if pressed and not can_act_physically():
+		return
 	_apply_ai_fire_input(pressed)
 
 
 ## Debug-only trigger override used by console commands. "auto" returns
 ## ownership to the tactical brain; the other actions keep it overridden.
 func set_ai_player_test_fire(action: String) -> bool:
-	if not is_ai_player or not is_alive or not weapon_manager \
+	if not is_ai_player or not can_act_physically() or not weapon_manager \
 			or not weapon_manager.current_weapon:
 		return false
 	match action.to_lower():
@@ -826,7 +1008,7 @@ func _apply_ai_fire_input(pressed: bool) -> void:
 
 ## AIPlayer 姿态输入，复用与玩家 C 键/滚轮相同的 StanceController。
 func set_ai_stance(crouching: bool) -> bool:
-	if not is_ai_player or not stance_controller or not is_alive:
+	if not is_ai_player or not stance_controller or not can_act_physically():
 		return false
 	stance_controller.transition_to_stance(1.0 if crouching else 0.0)
 	return true
@@ -885,7 +1067,7 @@ func debug_refill_ammo() -> void:
 
 func _get_weapon_probe_origin() -> Vector3:
 	var camera := camera_controller.get_active_camera()
-	return camera.global_position if is_instance_valid(camera) else global_position + Vector3.UP * 1.6
+	return camera_controller.get_weapon_view_transform().origin if is_instance_valid(camera) else global_position + Vector3.UP * 1.6
 
 
 func _get_weapon_probe_muzzle() -> Dictionary:
@@ -895,7 +1077,12 @@ func _get_weapon_probe_muzzle() -> Dictionary:
 	var length := weapon.config.weapon_length if weapon.config else 0.7
 	if weapon.attachment_manager:
 		length += weapon.attachment_manager.get_total_length_modifier()
-	return {"position": weapon.get_muzzle_position(), "direction": weapon.get_muzzle_direction(), "length": length}
+	var muzzle := weapon.get_muzzle_transform()
+	return {"position": muzzle.origin, "direction": -muzzle.basis.z.normalized(), "length": length}
+
+
+func _can_fire_weapon() -> bool:
+	return can_act_physically() and _is_weapon_path_clear()
 
 
 func _is_weapon_path_clear() -> bool:
@@ -906,15 +1093,26 @@ func _is_weapon_path_clear() -> bool:
 		weapon_presentation_controller.get_obstruction_weight()) < threshold
 
 
+func _on_weapon_obstruction_changed(weight: float) -> void:
+	weapon_presentation_controller.set_obstruction_target(weight)
+	if not is_ai_player and weapon_manager.is_aiming and not _is_weapon_path_clear():
+		weapon_manager.cancel_aiming()
+
+
 func _get_weapon_presentation_state() -> Dictionary:
 	var camera := camera_controller.get_active_camera()
-	var view := camera.global_transform if is_instance_valid(camera) else Transform3D(
-		Basis.from_euler(Vector3(camera_controller.get_vertical_angle(), camera_controller.get_view_yaw(), 0.0)), global_position)
+	var view := camera_controller.get_weapon_view_transform() if is_instance_valid(camera) else Transform3D(
+		Basis.from_euler(Vector3(camera_controller.get_vertical_angle(), camera_controller.get_view_yaw(), 0.0)),
+		camera_controller.get_ai_eye_position() if is_ai_player else global_position)
+	var ads_blend := camera_controller.get_ads_blend()
 	return {
 		"active": not is_ragdolled,
 		"view": view,
-		"ads_blend": camera_controller.get_ads_blend(),
+		"ads_blend": ads_blend,
+		"hip_alignment_allowed": is_alive and is_instance_valid(camera) \
+			and not movement_controller.is_sprinting() and not movement_controller.is_prone_rolling(),
 		"ads_breath_pose": aim_breathing_controller.get_breath_pose(),
+		"ads_tremor_pose": aim_tremor_controller.get_tremor_pose(ads_blend) if is_alive else Transform3D.IDENTITY,
 		"local_velocity": global_basis.orthonormalized().inverse() * velocity,
 		"stability": health_system.get_aim_stability_multiplier() if health_system else 1.0,
 	}

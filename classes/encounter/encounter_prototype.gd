@@ -4,6 +4,8 @@ const DEFAULT_CONFIG = preload("res://assets/config/encounter/encounter_default.
 const CONTROLLER_SCRIPT := preload("res://classes/encounter/encounter_controller.gd")
 const DIRECTOR_SCRIPT := preload("res://classes/encounter/encounter_ai_director.gd")
 const HUD_SCRIPT := preload("res://classes/encounter/encounter_hud.gd")
+const END_MATCH_KEY := KEY_G
+const MATCH_FINISHED_LOCK := "encounter_finished"
 
 var config: EncounterConfig
 var controller: EncounterController
@@ -30,18 +32,54 @@ func _ready() -> void:
 	var treatment := player.get_node_or_null("MedicalTreatment") as MedicalTreatmentComponent
 	if treatment:
 		treatment.initialize(player, config)
-	controller.register_actor(player, player.faction)
+	controller.register_actor(player, player.faction, true)
 	_spawn_bots(manager, controller)
 	var director := DIRECTOR_SCRIPT.new() as EncounterAIDirector
 	director.name = "EncounterAIDirector"
 	add_child(director)
 	director.initialize(controller)
+	for actor in controller.get_actors():
+		var actor_node := actor as Node3D
+		controller.observe_medical_treatment(actor_node.get_node_or_null("MedicalTreatment") as MedicalTreatmentComponent)
+	controller.actor_status_changed.connect(_on_actor_status_changed.bind(manager), CONNECT_DEFERRED)
+	controller.match_finished.connect(_on_match_finished.bind(player))
 	_add_zone_visuals(controller)
 	var hud := HUD_SCRIPT.new() as EncounterHUD
 	hud.name = "EncounterHUD"
 	add_child(hud)
-	hud.initialize(controller, player)
+	var local_key := END_MATCH_KEY
+	if DisplayServer.get_name() != "headless":
+		local_key = DisplayServer.keyboard_get_keycode_from_physical(END_MATCH_KEY)
+	hud.initialize(controller, player, OS.get_keycode_string(local_key if local_key != KEY_NONE else END_MATCH_KEY))
 	controller.start_match()
+
+func _input(event: InputEvent) -> void:
+	if controller and event is InputEventKey and event.physical_keycode == END_MATCH_KEY and not event.echo:
+		controller.set_end_match_held(event.pressed)
+
+func _on_actor_status_changed(actor: Object, status: String, manager: AIPlayerManager) -> void:
+	if status != EncounterRules.ACTOR_EXTRACTED or not is_instance_valid(manager) \
+			or not is_instance_valid(actor) or not actor is AIPlayer:
+		return
+	var teammate := actor as AIPlayer
+	var brain := manager.get_brain(teammate)
+	if brain:
+		brain.set_ai_active(false)
+		if brain.squad:
+			brain.squad.remove_member(teammate)
+	manager.remove_ai_player(teammate.ai_player_id)
+
+func _on_match_finished(_result: Dictionary, player: BasePlayer) -> void:
+	if not is_instance_valid(player):
+		return
+	player.acquire_control_lock(MATCH_FINISHED_LOCK)
+	if player.radial_menu_service and player.radial_menu_service.is_open():
+		player.radial_menu_service.close(false)
+	if player.medical_treatment_component:
+		player.medical_treatment_component.cancel_treatment(&"encounter_finished")
+		player.medical_treatment_component.release_casualty()
+	if player.free_camera_controller:
+		player.free_camera_controller.force_exit()
 
 func _spawn_bots(manager: AIPlayerManager, encounter: EncounterController) -> void:
 	var friendly_positions := [Vector3(-15.0, 0.9, 10.0), Vector3(-10.0, 0.9, 12.0), Vector3(-5.0, 0.9, 14.0)]

@@ -25,6 +25,9 @@ var _yaw_blend_target: float = 0.0
 var _moving_yaw_velocity: float = 0.0
 var _moving_forced_turn: bool = false
 
+const AI_BODY_TURN_SPEED_DEGREES := 150.0
+
+
 func initialize(player: BasePlayer, look: PlayerLookController, movement: PlayerMovementController, animation: PlayerAnimationController, config: MovementConfig) -> void:
 	_player = player
 	_look = look
@@ -39,7 +42,7 @@ func _physics_process(delta: float) -> void:
 	if not _player or not _config or _player.is_ai_player:
 		return
 	if not _player.is_alive or _player.is_ragdolled or not _player.is_on_floor() \
-			or not _player.controllable:
+			or not (_player.controllable or _player.is_ai_player):
 		cancel_turn_and_blend()
 		_turn_block_reason = "not_turnable"
 		return
@@ -53,17 +56,22 @@ func _physics_process(delta: float) -> void:
 	if _turning:
 		_process_turn(delta)
 		return
-	if _movement.has_horizontal_motion() and not _is_prone():
+	if not _player.is_ai_player and _movement.has_horizontal_motion() and not _is_prone():
 		sync_moving_body_yaw(delta)
 		return
 	_moving_yaw_velocity = 0.0
 	_moving_forced_turn = false
 	_try_start_turn()
+	if _player.is_ai_player:
+		if _movement.has_horizontal_motion():
+			sync_moving_body_yaw(delta)
+		elif not _turning and (not _config.turn_in_place_enabled or _turn_block_reason == "missing_clip"):
+			_step_body_turn(_get_body_yaw_offset(), delta)
 
 
 ## Ground locomotion writes body yaw on the physics clock.
 func sync_moving_body_yaw(delta: float) -> void:
-	if not _player.controllable or _player.is_ai_player or _player.is_ragdolled or not _player.is_on_floor() \
+	if not (_player.controllable or _player.is_ai_player) or _player.is_ragdolled or not _player.is_on_floor() \
 			or not _movement.has_horizontal_motion():
 		return
 	if _player.stance_controller.is_prone_or_transitioning() or _turning or _yaw_blend_remaining > 0.0:
@@ -77,6 +85,9 @@ func sync_moving_body_yaw(delta: float) -> void:
 
 func _step_moving_body(delta: float) -> void:
 	var travel_yaw := _get_moving_body_target_yaw()
+	if _player.is_ai_player:
+		_step_body_turn(angle_difference(_player.rotation.y, travel_yaw), delta)
+		return
 	var view_offset := _get_body_yaw_offset()
 	var full_follow_degrees := _config.sprint_forced_turn_angle_degrees if _movement.is_sprinting() \
 		else _config.moving_forced_turn_angle_degrees
@@ -90,6 +101,11 @@ func _step_moving_body(delta: float) -> void:
 
 func _step_body_turn(offset: float, delta: float, view_follow: float = 0.0) -> void:
 	var speed_degrees := _config.moving_body_turn_speed_degrees
+	if _player.is_ai_player:
+		speed_degrees = minf(speed_degrees, AI_BODY_TURN_SPEED_DEGREES)
+		var max_step := deg_to_rad(speed_degrees) * delta
+		_player.rotation.y += clampf(offset, -max_step, max_step)
+		return
 	if _movement.is_sprinting():
 		speed_degrees = _config.sprint_body_turn_speed_degrees
 	var acceleration := deg_to_rad(_config.moving_body_turn_acceleration_degrees) * (1.0 + view_follow)
@@ -117,6 +133,8 @@ func _get_moving_body_target_yaw() -> float:
 	var velocity_yaw := _get_horizontal_velocity_yaw()
 	var offset := angle_difference(view_yaw, velocity_yaw)
 	var cutoff := deg_to_rad(_config.moving_body_velocity_yaw_threshold_degrees)
+	if _player.is_ai_player:
+		return view_yaw if absf(offset) > cutoff else velocity_yaw
 	var bias := _config.sprint_body_travel_bias_degrees if _movement.is_sprinting() else _config.walk_body_travel_bias_degrees
 	var forward_weight := 1.0 - smoothstep(cutoff * 0.7, maxf(cutoff, 0.001), absf(offset))
 	return view_yaw + sin(offset) * deg_to_rad(bias) * forward_weight
@@ -219,7 +237,7 @@ func _process_turn(delta: float = 0.0) -> void:
 		return
 	# Prone crawling still uses the authored turn clip. Standing/crouched turns
 	# are cancelled by locomotion as before.
-	if _movement.has_horizontal_motion() and not _is_prone():
+	if _movement.has_horizontal_motion() and not _is_prone() and (not _forced_turning or not _player.is_ai_player):
 		_exit_turn_to_locomotion()
 		return
 	var offset := _get_body_yaw_offset()
@@ -299,7 +317,10 @@ func _get_playback_speed() -> float:
 		speed = _config.prone_turn_min_playback_speed
 		if _movement.has_horizontal_motion():
 			speed *= _config.prone_crawl_turn_speed_multiplier
-	if not _is_prone() and absf(_turn_angle) > 0.001:
+	if _player.is_ai_player and absf(_turn_angle) > 0.001:
+		var max_speed := deg_to_rad(AI_BODY_TURN_SPEED_DEGREES) * _clip_length / absf(_turn_angle)
+		speed = minf(speed, max_speed)
+	elif not _is_prone() and absf(_turn_angle) > 0.001:
 		var max_speed := deg_to_rad(_config.moving_body_turn_speed_degrees) * _clip_length / absf(_turn_angle)
 		speed = minf(speed, max_speed)
 	_playback_speed = speed

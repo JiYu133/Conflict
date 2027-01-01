@@ -1,14 +1,14 @@
 [gd_scene format=3 uid="uid://ceya4t5sumih4"]
 
-[ext_resource type="Script" path="res://addons/proton_scatter/src/scatter.gd" id="1_scatter"]
-[ext_resource type="Script" path="res://addons/proton_scatter/src/stack/modifier_stack.gd" id="2_stack"]
-[ext_resource type="Script" path="res://addons/proton_scatter/src/modifiers/base_modifier.gd" id="3_dq6i0"]
-[ext_resource type="Script" path="res://addons/proton_scatter/src/modifiers/create_inside_random.gd" id="3_random"]
-[ext_resource type="Script" path="res://addons/proton_scatter/src/modifiers/randomize_transforms.gd" id="4_variation"]
+[ext_resource type="Script" uid="uid://kkco2fhflq0i" path="res://addons/proton_scatter/src/scatter.gd" id="1_scatter"]
+[ext_resource type="Script" uid="uid://bxmr7rtila541" path="res://addons/proton_scatter/src/stack/modifier_stack.gd" id="2_stack"]
+[ext_resource type="Script" uid="uid://dhfv4kpkfaphd" path="res://addons/proton_scatter/src/modifiers/base_modifier.gd" id="3_dq6i0"]
+[ext_resource type="Script" uid="uid://drtoyvloqgcse" path="res://addons/proton_scatter/src/modifiers/create_inside_random.gd" id="3_random"]
+[ext_resource type="Script" uid="uid://d4a4m4do8fafo" path="res://addons/proton_scatter/src/modifiers/randomize_transforms.gd" id="4_variation"]
 [ext_resource type="Script" path="res://addons/proton_scatter/src/modifiers/project_on_geometry.gd" id="5_project"]
-[ext_resource type="Script" path="res://addons/proton_scatter/src/scatter_item.gd" id="6_item"]
-[ext_resource type="Script" path="res://addons/proton_scatter/src/scatter_shape.gd" id="7_shape"]
-[ext_resource type="Script" path="res://addons/proton_scatter/src/shapes/box_shape.gd" id="8_box"]
+[ext_resource type="Script" uid="uid://dy6yadv30voda" path="res://addons/proton_scatter/src/scatter_item.gd" id="6_item"]
+[ext_resource type="Script" uid="uid://dhuulwb5evc52" path="res://addons/proton_scatter/src/scatter_shape.gd" id="7_shape"]
+[ext_resource type="Script" uid="uid://cmnrwcdufofn1" path="res://addons/proton_scatter/src/shapes/box_shape.gd" id="8_box"]
 
 [sub_resource type="Resource" id="Resource_random"]
 script = ExtResource("3_random")

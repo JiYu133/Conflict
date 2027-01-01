@@ -16,6 +16,7 @@ var rig: IKRig
 var skeleton: Skeleton3D
 var label := ""
 var stats := {}
+var _standing_ads_wrist := Quaternion.IDENTITY
 
 
 func _ready() -> void:
@@ -64,6 +65,12 @@ func _sample_arms() -> void:
 		s.n += 1
 	s.left_elbow = minf(s.left_elbow, _elbow_down(rig.left_arm))
 	s.right_elbow = minf(s.right_elbow, _elbow_down(rig.right_arm))
+	var wrist_rotation := skeleton.get_bone_pose_rotation(rig.left_arm.hand).normalized()
+	if label == "ads":
+		_standing_ads_wrist = wrist_rotation
+	elif label.begins_with("moving_ads_") and rig.left_arm.has_target and rig.left_arm.weight >= 0.999:
+		var deviation := rad_to_deg(wrist_rotation.angle_to(_standing_ads_wrist))
+		s["wrist_deviation"] = maxf(s.get("wrist_deviation", 0.0), deviation)
 	stats[label] = s
 
 
@@ -182,6 +189,11 @@ func _run() -> void:
 		_check(walk.get("pos", 1.0) < POSITION_TOLERANCE, "walking %s keeps reachable wrists on target (%.4f m)" % [direction, walk.get("pos", 1.0)])
 		_check(walk.get("foot", 1.0) < WALK_FOOT_TOLERANCE, "walking %s keeps planted feet down (%.4f m)" % [direction, walk.get("foot", 1.0)])
 		_check(walk.get("pelvis", 1.0) < 0.005, "walking %s on flat ground does not bob the pelvis (%.4f m)" % [direction, walk.get("pelvis", 1.0)])
+		player.weapon_manager.set_aiming(true)
+		var moving_ads := await _measure("moving_ads_%s" % direction, 40)
+		var wrist_deviation: float = moving_ads.get("wrist_deviation", 180.0)
+		_check(wrist_deviation < 85.0, "walking %s can enter ADS without reversing the support wrist (%.2f deg)" % [direction, wrist_deviation])
+		player.weapon_manager.set_aiming(false)
 		player.clear_ai_input()
 	await _frames(40)
 

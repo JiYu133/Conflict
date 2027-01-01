@@ -24,6 +24,7 @@ func _enter() -> void:
 	_release_timer = 0.0
 	var brain := AIBT.brain_of(agent)
 	if brain:
+		brain.begin_fire(self)
 		brain.set_stance(crouch_in_combat and brain.get_profile(profile_context).crouch_in_combat)
 
 
@@ -52,4 +53,4 @@ func _tick(delta: float) -> Status:
 func _exit() -> void:
 	var brain := AIBT.brain_of(agent)
 	if brain:
-		brain.release_weapon()
+		brain.end_fire(self)

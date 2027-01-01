@@ -48,7 +48,7 @@ func setup(fx: WeaponFXConfig) -> void:
 	# 弹壳占用独立层，但只主动检测环境。布娃娃同时从自身掩码中
 	# 排除此层，确保双方都不会建立接触约束。
 	collision_layer = PhysicsLayers.SHELL_CASING
-	collision_mask = PhysicsLayers.WORLD
+	collision_mask = PhysicsLayers.PLAYER_MOVEMENT
 
 	body_entered.connect(_on_body_entered)
 
@@ -89,6 +89,7 @@ func build_visual(shell_scene: PackedScene) -> void:
 
 func _ready() -> void:
 	_audio = AudioStreamPlayer3D.new()
+	_audio.bus = PlayerAudioController.WORLD_BUS
 	_audio.unit_size = 3.0
 	_audio.max_distance = 18.0
 	add_child(_audio)

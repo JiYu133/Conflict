@@ -185,6 +185,17 @@ func clear_ai_input() -> void:
 	clear_locomotion_state()
 
 
+func is_ai_input_active() -> bool:
+	return _ai_input_active
+
+
+func is_ai_motion_active() -> bool:
+	return _ai_motion_active
+
+func is_test_motion_active() -> bool:
+	return _test_motion_active
+
+
 func _physics_process(delta: float) -> void:
 	if not _player or not _config:
 		return
@@ -216,7 +227,7 @@ func _physics_process(delta: float) -> void:
 		_update_ground_velocity(delta, view_basis, has_input)
 	else:
 		_update_air_velocity(delta, input_dir, has_input)
-	_try_jump(ai_driving)
+	_try_jump(_player.is_ai_player)
 	_update_vertical_velocity(delta, false)
 	if not has_input and Vector2(_velocity.x, _velocity.z).length_squared() < VELOCITY_DEAD_ZONE_SQUARED:
 		_velocity.x = 0.0
@@ -246,8 +257,11 @@ func _process_uncontrolled_movement(delta: float) -> void:
 
 func _get_movement_input(ai_driving: bool) -> Vector2:
 	if ai_driving:
-		var local_direction := _player.global_basis.inverse() * _ai_input_direction
+		var view_basis := _camera_controller.get_view_basis() if _camera_controller else _player.global_basis
+		var local_direction := view_basis.inverse() * _ai_input_direction
 		return Vector2(local_direction.x, local_direction.z)
+	if _player.is_ai_player:
+		return Vector2.ZERO
 	return Input.get_vector("move_left", "move_right", "move_forward", "move_backward")
 
 

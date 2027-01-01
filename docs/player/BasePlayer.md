@@ -24,6 +24,7 @@
 - `StanceController` 提供姿态值和俯卧混合值。`BasePlayer` 将这些值传给 `PlayerCollisionController` 与 `PlayerModelManager`，分别由它们计算备用胶囊和模型 Y 偏移。碰撞控制器自行管理俯卧结束后的包络采样延时，空间不足时通过 `transition_blocked` 通知姿态控制器回退。
 - 站姿与蹲姿切换请求通过 `stance_target_changed` 通知移动控制器。移动控制器收到蹲姿目标时立即退出疾跑，并在姿态过渡期间检查当前高度和目标高度。
 - `PlayerUILayer.is_capturing_input()` 提供本地界面的输入占用状态。本地玩家通过控制权检查后，把武器键位交给 `WeaponManager`。`WeaponManager` 发出 `aim_input_requested`，由 `BasePlayer` 协调冲刺抑制与 ADS。
+- 本地玩家失去控制权时，`PlayerControlState` 通知 `BasePlayer` 清除按住的扳机、等待续发的点射和 ADS 状态。
 - `BasePlayer` 协调死亡、昏迷、复活及遭遇战出生涉及的控制权、动画、布娃娃、碰撞体与本地表现。
 
 ## 信号（Signals）

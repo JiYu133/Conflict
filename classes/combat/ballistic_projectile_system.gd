@@ -6,6 +6,11 @@ extends Node
 
 const DEFAULT_ENVIRONMENT = preload("res://assets/config/ballistics/default_environment.tres")
 const ENVIRONMENT_IMPACT_EFFECT = preload("res://classes/combat/environment_impact_effect.gd")
+const SUPPRESSION := preload("res://classes/combat/projectile_suppression.gd")
+## Legacy constants retained for callers that used the original fixed limits.
+const MAX_RANGE_M: float = 2000.0
+const MAX_FLIGHT_TIME_S: float = 8.0
+const MIN_SPEED_MPS: float = 40.0
 const MAX_ACTIVE_BULLETS: int = 256
 const HIT_MASK: int = PhysicsLayers.BALLISTIC_TARGETS
 const COLLISION_EPSILON_M: float = 0.002
@@ -59,7 +64,7 @@ func spawn(
 	if muzzle_direction == Vector3.ZERO:
 		return
 	if _bullets.size() >= MAX_ACTIVE_BULLETS:
-		_destroy_bullet_visual(_bullets.pop_front())
+		_finish_bullet(_bullets.pop_front())
 		GlobalLogger.warn("Ballistics", "Active bullet cap reached, oldest bullet dropped")
 
 	var launch_direction := _apply_random_spread(muzzle_direction, config, spread_degrees)
@@ -80,6 +85,7 @@ func spawn(
 		"spin_drift_enabled": config.enable_spin_drift,
 		"spin_drift_scale": config.spin_drift_scale,
 		"source": source_ref,
+		"suppression_targets": SUPPRESSION.collect_targets(source, world, exclude),
 		"exclude": exclude.duplicate(),
 		"world": world,
 		"traveled": 0.0,
@@ -101,8 +107,15 @@ func _physics_process(delta: float) -> void:
 		bullet["penetrations_this_frame"] = 0
 		var alive := _step_bullet(bullet, maxf(delta, 0.0))
 		if not alive:
-			_destroy_bullet_visual(bullet)
+			_finish_bullet(bullet)
 			_bullets.remove_at(i)
+
+
+func _finish_bullet(bullet: Dictionary) -> void:
+	# A later hit (including a ricochet returning to the player) must never
+	# count as both a hit and a near miss, so publish only once flight ends.
+	SUPPRESSION.finish_shot(bullet["suppression_targets"])
+	_destroy_bullet_visual(bullet)
 
 
 ## Advance one frame using enough substeps to satisfy both collision limits.
@@ -151,6 +164,9 @@ func _integrate_substep(b: Dictionary, delta: float) -> bool:
 	if not space_state:
 		return false
 	var result: Dictionary = space_state.intersect_ray(query)
+	var hit_position: Vector3 = result.get("position", next_position)
+	var hit_player := Projectile.find_player(result.get("collider", null))
+	SUPPRESSION.record_segment(b["suppression_targets"], space_state, old_position, hit_position, hit_player)
 	var segment_distance := old_position.distance_to(next_position)
 	b["time"] += delta
 	b["traveled"] += segment_distance
@@ -160,22 +176,20 @@ func _integrate_substep(b: Dictionary, delta: float) -> bool:
 		_update_tracer(b)
 		return true
 
-	var hit_position: Vector3 = result.get("position", next_position)
 	b["velocity"] = velocity
 	b["position"] = hit_position
-	if not _handle_collision(b, result, velocity):
+	if not _handle_collision(b, result, velocity, hit_player):
 		return false
 	_update_tracer(b)
 	return true
 
 
-func _handle_collision(b: Dictionary, ray_result: Dictionary, velocity: Vector3) -> bool:
+func _handle_collision(b: Dictionary, ray_result: Dictionary, velocity: Vector3, player_node: BasePlayer) -> bool:
 	var collider = ray_result.get("collider", null)
 	if not collider:
 		return false
 	var surface := get_surface_config(collider)
 	var energy := Ballistics.kinetic_energy(b["mass_kg"], velocity.length())
-	var player_node := Projectile.find_player(collider)
 	if player_node:
 		_apply_player_damage(b, ray_result, velocity, player_node)
 		if not surface.penetrable:
