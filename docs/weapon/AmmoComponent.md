@@ -1,6 +1,6 @@
 # AmmoComponent
 
-**文件路径：** `Classes/Weapon/Weapon/ammo_component.gd`  
+**文件路径：** `classes/weapon/ammo_component.gd`
 **继承自：** `Node`
 
 ## 功能概述
@@ -11,7 +11,11 @@
 
 ### `initialize(cfg: WeaponConfig) -> void`
 
-在武器实例创建后、首次开火前由 `BaseWeapon` 调用。根据 `cfg.reserve_magazines + 1` 创建弹匣池（1 个在枪 + N 个备用），每个弹匣填充 `cfg.magazine_capacity` 发 `null` 标准弹，并将 `current_magazine` 重置为 0、`chambered_round` 重置为 `false`。
+在武器实例创建后由 `BaseWeapon` 调用。此时弹匣配件尚未装入，因此先建立一个空弹匣池并清空膛内状态；随后由 `MagazineConfig` 配件配置弹匣数量、容量和空仓挂机属性。
+
+### `reconfigure(mag_cfg: MagazineConfig) -> void`
+
+用当前弹匣配件重建弹匣池。弹匣数量、容量、换弹时长及空仓挂机设置均由 `MagazineConfig` 提供，而不是 `WeaponConfig`。
 
 ## 信号（Signals）
 
@@ -19,7 +23,7 @@
 |------|------|---------|
 | `last_round_fired` | 无 | 当前弹匣最后一发被消耗后（弹匣数组变为空） |
 | `bolt_hold_open_requested` | 无 | 预留接口，当前代码中不主动 emit；供后续拉机柄挂机系统（动画/音效/UI）订阅 |
-| `ammo_count_changed` | `current: int, reserve: int` | 任何弹药数量变化后（消耗、进膛），`current` 为当前弹匣余弹，`reserve` 为其余所有弹匣总弹数 |
+| `ammo_count_changed` | `current: int, reserve: int` | 弹药数量变化后，`current` 为当前弹匣余弹，`reserve` 为其余弹匣总弹数（不含膛内弹） |
 
 ## 公开属性（Properties）
 
@@ -58,7 +62,7 @@
 将准备好的子弹推入枪膛。优先消费 `_next_round_ready` 状态（同时从弹匣数组移除对应元素，防止弹匣计数不变导致无限弹药），无准备弹时直接从弹匣顶取。
 
 ### `should_hold_open() -> bool`
-判断是否需要触发空仓挂机：弹匣和膛内均无弹，且 `config.has_last_round_hold_open` 为 `true`。
+判断是否需要触发空仓挂机：弹匣和膛内均无弹，且当前 `MagazineConfig` 允许空仓挂机。
 
 ### `swap_magazine() -> void`
 切换到下一个有子弹的弹匣（循环查找）。所有弹匣为空时保持原索引，由空仓挂机流程接管。战术换弹时不清空 `chambered_round`，仅清空 `_next_round_ready`。
@@ -68,7 +72,7 @@
 
 ## 依赖关系
 
-- **依赖：** `WeaponConfig`（读取 `magazine_capacity`、`reserve_magazines`、`has_last_round_hold_open`）；`AttachmentManager`（读取 `get_total_magazine_capacity_bonus()`，仅在 `apply_magazine_attachments` 中使用）
+- **依赖：** `MagazineConfig`（弹匣容量、备用数量和挂机属性）；`AttachmentManager`（读取扩容加成）
 - **被依赖：** `BaseWeapon` 持有并调用此组件；`BaseWeapon` 订阅 `last_round_fired` 和 `ammo_count_changed` 信号以驱动空仓挂机和 UI 更新
 
 ## 注意事项

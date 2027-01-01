@@ -62,8 +62,6 @@ PlayerCollisionController
 
 `apply_stance_geometry(stance, prone_blend)` 根据配置更新备用胶囊。模型尚未加载、hitbox 暂时不存在或自动拟合关闭时，碰撞组件使用这套几何参数。俯卧及其切换期间也使用备用胶囊，离开俯卧后等姿态稳定两帧再恢复包络采样。`set_fallback_height(float)` 和 `set_fallback_geometry(height, center_y)` 可直接提供数值。
 
-## 测试
+## 验证
 
-- `tests/hitbox_driven_collision_check.tscn`：验证医疗系统只发布 AABB、唯一碰撞所有权、八角点包围、未知 3D 包络限速、自动拟合水平胶囊，以及 steady-state 不重复写 physics shape。
-- `tests/prone_exit_collision_check.tscn`：验证无 hitbox fallback 在趴下起身时平滑、脚底不漂移，并验证低天花板会拒绝扩张且姿态回滚。
-- `tests/live_prone_collision_check.tscn`：运行真实趴下/起身动画，检查竖直→水平→竖直主轴、合理的站/趴垂直尺寸、半径/高度/旋转限速、相机三维单帧位移、角色根节点、空地 clearance 判定和地面接触。
+当前 `tests/` 中没有专用的 `PlayerCollisionController` 回归场景。碰撞包络、姿态过渡及受限空间行为需要在项目运行时验证；不要依赖旧版文档中已不存在的碰撞测试路径。

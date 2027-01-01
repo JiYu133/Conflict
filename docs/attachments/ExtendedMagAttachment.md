@@ -1,15 +1,15 @@
 # ExtendedMagAttachment
 
-**文件路径：** `Classes/Weapon/WeaponAttachments/magazines/extended_mag.gd`  
+**文件路径：** `classes/weapon/weaponattachments/magazines/extended_mag.gd`
 **继承自：** `BaseAttachment`
 
 ## 功能概述
 
-扩容弹匣配件（参考型号：PMAG 40发、Tapco SKS 30发）。在武器基础弹匣容量（`WeaponConfig.magazine_capacity`）之上叠加额外容量，减少换弹频率。当前额外容量硬编码为 10 发，配置驱动功能尚未实现。
+扩容弹匣配件。当前 `extra_capacity` 固定为 10 发，不从资源配置读取。装备后，`AttachmentManager` 汇总容量加成，`BaseWeapon` 以当前 `MagazineConfig.magazine_capacity` 为基准重算弹匣容量；卸下或更换配件时也会更新容量。
 
 ## 初始化
 
-`_on_initialized()` 标注为"预期不可达 / 待扩展"——当前固定使用默认值 10，未来可在此处从 `AttachmentConfig` 读取额外容量。
+`_on_initialized()` 当前不做额外处理。实例使用脚本默认的 10 发加成。
 
 ## 信号（Signals）
 
@@ -19,7 +19,7 @@
 
 ### `get_extra_capacity() -> int`
 
-返回此弹匣的额外容量加成，供 `AmmoComponent` 计算实际弹匣容量时调用。当前始终返回 `extra_capacity`（硬编码值 10）。
+返回此弹匣的额外容量加成，供 `AttachmentManager` 汇总，并由 `BaseWeapon` 通知 `AmmoComponent` 更新容量。当前返回硬编码值 10。
 
 ## 依赖关系
 
@@ -31,7 +31,7 @@
 
 ## 注意事项
 
-- `extra_capacity` 当前硬编码为 10，不从 `AttachmentConfig` 读取，所有扩容弹匣效果相同。
-- 根据代码注释，`apply_magazine_attachments()` 的调用链路在 `BaseWeapon.initialize()` 中当前不会被触发，即该配件的容量加成在现有流程下实际上不生效，属于待完成功能。
-- 重量增加逻辑未在本类中实现，依赖父类或外部系统处理。
-- 注释提到部分弹匣会影响可靠性，但当前版本无可靠性系统，该特性未实现。
+- `extra_capacity` 当前固定为 10；不同扩容弹匣无法通过资源设置不同加成。
+- 配件重量来自对应的 `AttachmentConfig.weight_kg`，不由本类单独计算。
+- 装卸后容量会重算；缩容会截断超出新容量的弹匣尾部内容。
+- 注释提到的可靠性差异不由本类实现；故障概率由枪机等配件配置处理。

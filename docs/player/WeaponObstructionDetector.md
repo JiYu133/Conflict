@@ -1,19 +1,19 @@
 # WeaponObstructionDetector
 
-**文件路径：** `Classes/Weapon/Weapon/weapon_obstruction_detector.gd`
+**文件路径：** `classes/weapon/weapon_obstruction_detector.gd`
 **继承自：** `Node`
 
 ## 功能概述
 
-武器遮挡检测器。每帧从摄像机位置向前发射一条短射线，检测武器前方是否存在障碍物。检测到障碍时按距离比例将武器晃动支点（`sway_pivot`）沿 `-Z` 轴平滑缩回，障碍消失后自动归位。射线长度动态读取当前武器配置（`weapon_length` 加上枪口配件修正），确保安装消音器等枪口装置后仍能正确检测。
+武器遮挡探测器。每个物理帧从注入的眼位向实时枪口方向进行球体扫掠，并排除玩家与武器子树中的碰撞体。探测器发出 `obstruction_changed(weight)`；`BasePlayer` 将权重交给 `WeaponPresentationController`，由后者平滑改变持枪姿态。原始探测权重或平滑姿态权重达到配置阈值时，玩家开火门禁会拒绝击发。
 
-纯本地视觉效果，不影响任何物理状态或网络同步。由 `BasePlayer._on_model_loaded()` 在摄像机和晃动支点就绪后动态创建并初始化。
+该组件只负责物理空间探测，不直接修改武器变换。姿态反馈与禁射门禁由玩家装配层和持枪表现控制器接线。
 
 ## 初始化
 
-### `initialize(player: CharacterBody3D, camera: Camera3D, weapon_manager: WeaponManager, sway_pivot: Node3D) -> void`
+### `initialize(body: Node3D, eye_provider: Callable, muzzle_provider: Callable, radius_provider: Callable) -> void`
 
-传入玩家根节点（用于物理空间查询和射线排除）、活动摄像机、武器管理器（读取当前武器长度）以及武器晃动支点（被修改 `position.z`）。必须在模型加载、摄像机节点和晃动支点均已就绪后调用。
+注入进行物理查询的玩家节点，以及提供眼位、枪口数据和探测半径的回调。枪口回调为空或必要依赖不可用时，本帧不会报告遮挡；缺少必要探测依赖会记录一次调试信息。
 
 ## 信号（Signals）
 
@@ -23,34 +23,31 @@
 
 | 属性 | 类型 | 说明 |
 |------|------|------|
-| `RETRACT_SPEED` | `float`（常量 `12.0`） | 缩回/归位的插值速度 |
-| `MAX_RETRACT` | `float`（常量 `0.35`） | 最大缩进距离（m） |
-| `FALLBACK_RAY_LENGTH` | `float`（常量 `0.75`） | 无武器时的默认射线检测长度（m） |
+| `obstruction_changed` | `weight: float` | 每次探测后发出 0–1 的遮挡权重 |
+| `_weight` | `float` | 最近一次探测得到的 0–1 遮挡权重 |
 
 ## 公开方法（Methods）
 
-### `initialize(player: CharacterBody3D, camera: Camera3D, weapon_manager: WeaponManager, sway_pivot: Node3D) -> void`
+### `initialize(body: Node3D, eye_provider: Callable, muzzle_provider: Callable, radius_provider: Callable) -> void`
 
 见"初始化"章节。
 
 ## 内部逻辑说明
 
-每帧 `_physics_process` 执行：
+每个物理帧调用 `refresh()`：
 
-1. 调用 `_get_ray_length()` 确定本帧射线长度：优先读取 `weapon_manager.current_weapon.config.weapon_length`，再加上 `attachment_manager.get_total_length_modifier()`；无武器时回退到 `FALLBACK_RAY_LENGTH`
-2. 调用 `_get_target_retract()` 发射射线：从 `camera.global_position` 沿摄像机 `-Z` 方向投射，排除玩家自身碰撞体；若命中则按 `1.0 - hit_dist / ray_length` 计算缩进比例并乘以 `MAX_RETRACT`，未命中返回 `0.0`
-3. 使用 `lerp` 以 `RETRACT_SPEED * delta` 平滑过渡 `_retract_amount`
-4. 将结果写入 `sway_pivot.position.z = -_retract_amount`
+1. 通过回调取得眼位、枪口位置/方向/有效长度及球体半径。
+2. 先检查探测球起点是否重叠，再沿枪口方向执行 `PhysicsServer3D` 球体扫掠；碰撞层使用 `PhysicsLayers.WEAPON_OBSTRUCTION`。
+3. 根据扫掠可行比例换算 0–1 权重并发出 `obstruction_changed`。
+4. `BasePlayer` 将权重传给 `WeaponPresentationController`；持枪控制器负责平滑姿态和 fire gate 阈值。
 
 ## 依赖关系
 
-- **依赖：** `CharacterBody3D`（获取物理空间、排除自身 RID）、`Camera3D`（射线起点与方向）、`WeaponManager`（读取当前武器长度及配件修正）、`Node3D`（sway_pivot，被写入 position.z）
-- **被依赖：** `BasePlayer`（在 `_on_model_loaded()` 中动态创建并持有节点引用）
+- **依赖：** `Node3D`（物理空间与碰撞排除）、眼位/枪口/半径提供器、`PhysicsLayers`
+- **被依赖：** `BasePlayer`（装配探测回调、姿态目标及开火门禁）
 
 ## 注意事项
 
-- **文件已从 `Classes/Player/` 迁移至 `Classes/Weapon/Weapon/`。** 脚本以 `class_name WeaponObstructionDetector` 全局注册，外部通过 `class_name` 引用，与物理路径无关。但 `.uid` 文件需同步提交，否则 Godot 的 UID 注册表会在资源重新导入时失效。
-- 此节点在 `_on_model_loaded()` 中动态创建，比其他子系统晚初始化，无法在模型加载前访问。
-- 缩进效果直接修改 `sway_pivot.position.z`，与 `PlayerCameraController` 的武器晃动共用同一个支点。`PlayerCameraController` 只写 X/Y，Z 轴专属于此节点；两者不可互相写入 Z，否则会产生抖动冲突。
-- 射线排除仅排除玩家自身（通过 `get_rid()`），队友或其他动态物体均会触发缩进。
-- `lerp` 的第三个参数被 `clamp(delta * RETRACT_SPEED, 0.0, 1.0)` 限制在 `[0, 1]`，在极低帧率下不会产生过冲。
+- 探测扫掠排除玩家自身及其子树中的 `CollisionObject3D`；其他未排除的动态物体也会产生遮挡。
+- 探测器只发布原始权重；平滑速度、姿态偏移、扫掠半径和禁射阈值由 `WeaponPresentationConfig` 配置。
+- 探测依赖不可用时以零权重回退，当前实现会记录一次调试信息；不要把“没有探测结果”误解为已验证无遮挡。

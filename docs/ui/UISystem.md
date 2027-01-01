@@ -86,7 +86,7 @@ Conflict 的 UI 系统采用**统一的视觉语言**：扁平、克制、单一
 **设计特点**:
 - 设置界面纯代码构建，文本均集中于 `SettingsText`
 - `SettingsService` 位于通用服务层，由 `BasePlayer` 创建，再注入 `PlayerUILayer` 及具体界面；不新增 Autoload
-- 画面分类已接入窗口模式设置；音频、界面与辅助功能分类仍预留，未接入的分类不提供虚假选项
+- 画面分类已接入窗口模式、视觉效果与枪口特效选项；音频分类提供菜单/加载音乐音量；界面与辅助功能分类仍预留，未接入的分类不提供虚假选项
 - 暂停菜单、设置页均以淡入和 8 px 位移动画开关；从暂停页进入设置时先完成退出动画，设置关闭后再重播暂停页进入动画，切换期间不会提前恢复玩家控制
 - `is_open()` 在打开/关闭过渡期间仍返回 true，输入处理会忽略过渡期事件，避免快速重复按键造成重入
 - 设置滑块拖动时，数值标签会放大并变为高亮黄色，松开后平滑恢复；轨道厚度为 10 px
@@ -107,8 +107,8 @@ Conflict 的 UI 系统采用**统一的视觉语言**：扁平、克制、单一
 **功能**:
 - 屏幕左下角显示动态键位提示
 - 卡片式布局，多条目聚合
-- 基于游戏状态自动显示/隐藏
-- 键帽图标 + 操作描述
+- 通过调用方按游戏状态显示/隐藏
+- 支持可选键帽图标和操作描述；没有图标时显示文字
 
 **配置**:
 ```gdscript
@@ -210,13 +210,15 @@ TopRightNotificationManager.show_notification("equip", config)
 
 | Layer | 用途 | 组件 |
 |-------|------|------|
-| 5 | 调试信息 | MedicalDebugHUD |
-| 10 | 游戏内 HUD | KeyPromptManager |
-| 15 | 临时通知 | TopRightNotificationManager |
+| 8 | 游戏内 HUD | WeaponAmmoHUD |
+| 9 | 死亡遮罩 | DeathScreen |
+| 10 | 游戏内提示与通知 | KeyPromptManager / TopRightNotificationManager |
+| 13 | 玩家 UI 容器 | PlayerUILayer |
 | 20 | 暂停菜单 | PauseMenu |
 | 21 | 设置页面 | SettingsMenu |
 | 22 | 武器改装 | WeaponModMenu |
-| 100 | 遮罩与终局 | DeathScreen |
+| 30 | 开发控制台 | ConsoleSystem |
+| 40 | 轮盘 | RadialMenuService |
 
 ---
 
@@ -224,8 +226,8 @@ TopRightNotificationManager.show_notification("equip", config)
 
 ### 创建自定义主题
 
-1. FileSystem → `res/themes/` → New Resource → Theme
-2. 设置 **Default Font**: `res/fonts/ConflictCJKUI.ttf`
+1. 在 `assets/` 下创建主题资源目录并新建 Theme 资源
+2. 设置 **Default Font**: `res://assets/fonts/ConflictCJKUI.ttf`
 3. 添加控件类型覆盖（Button, Label, Panel 等）
 4. 使用 **Theme Type Variation** 创建变体（如 AccentButton）
 
@@ -240,7 +242,7 @@ Inspector → Theme Type Variation → "AccentButton"
 **代码动态应用**:
 ```gdscript
 var button = Button.new()
-button.theme = load("res://themes/settings_theme.tres")
+button.theme = load("res://assets/themes/settings_theme.tres")
 button.theme_type_variation = "AccentButton"
 ```
 
@@ -248,7 +250,7 @@ button.theme_type_variation = "AccentButton"
 
 ## 字体资源
 
-**文件**: `res/fonts/ConflictCJKUI.ttf`
+**文件**: `res://assets/fonts/ConflictCJKUI.ttf`
 
 **许可证**: OFL (SIL Open Font License)  
 **来源**: Noto Sans CJK  
@@ -324,33 +326,12 @@ button.theme_type_variation = "AccentButton"
 
 ---
 
-## 已知问题与限制
+## 当前范围与限制
 
-1. **按键图标缺失**: `key_icons/` 目录尚未创建，KeyPromptEntry 当前回退到文本显示
-2. **单键绑定**: 设置菜单仅支持单键绑定，不支持组合键（如 Ctrl+R）
-3. **无搜索功能**: 键位列表较长时，缺少快速查找功能
-4. **纯代码构建**: 部分组件（通知系统）仍完全由代码构建，设计师无法直接修改
-
----
-
-## 未来扩展计划
-
-1. **多分类设置**:
-   - 扩展画面设置：帧率上限、渲染比例与瞄具视口质量
-   - 接入音频设置：主音量、分轨音量、音频设备
-
-2. **辅助功能**:
-   - 色盲模式
-   - 字体大小调整
-   - UI 缩放
-
-3. **键位冲突解决**:
-   - 自动建议可用按键
-   - 一键交换冲突键位
-
-4. **本地化**:
-   - 多语言支持（英文、中文、俄语等）
-   - 动态切换语言
+- 设置页已接入控制、画面和音频分类；辅助功能分类仍不可用，不显示未接入的虚假设置。
+- 键位支持主、副绑定及键盘组合；检测到冲突时可选择替换冲突绑定或保留现状。当前没有键位搜索或自动冲突建议。
+- 通知、键位提示等动态卡片由代码构建；界面布局与样式变更需在对应脚本中维护。
+- 按键提示资源可以提供图标，但目录存在不代表每个操作均已配置图标；未设置图标时使用文字提示。
 
 ---
 
@@ -358,11 +339,3 @@ button.theme_type_variation = "AccentButton"
 
 - [Godot 主题系统文档](https://docs.godotengine.org/en/stable/tutorials/ui/gui_using_theme_editor.html)
 - [Godot CanvasLayer 文档](https://docs.godotengine.org/en/stable/classes/class_canvaslayer.html)
-
----
-
-## 维护者
-
-- UI 系统设计与实现: Claude Code
-- 配色方案: 基于项目现有 UI 风格统一
-- 字体资源: Noto Sans CJK (Google Fonts)

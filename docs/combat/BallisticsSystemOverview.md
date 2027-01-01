@@ -99,6 +99,6 @@ HealthSystem.apply_damage()
 
 弹丸射线携带射手的碰撞体 RID 排除表（`BasePlayer` 胶囊 + 全部 `BodyHitbox`）。摄像机位于射手头部 hitbox 内部，若不排除，从摄像机出发的射线会立刻命中射手自己的头。
 
-## 测试
+## 验证
 
-`tests/ballistic_physics_check.gd` 与 `tests/environment_impact_parse_check.gd` 覆盖弹道积分与表面配置解析。
+当前 `tests/` 中没有专用的弹道积分或表面配置解析 runner。弹道数值改动应通过实际运行场景进行验证，并为新增的纯计算规则补充独立检查；不要依赖旧版文档中已不存在的测试路径。

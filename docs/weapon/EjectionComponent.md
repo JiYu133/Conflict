@@ -1,6 +1,6 @@
 # EjectionComponent
 
-**文件路径：** `Classes/Weapon/Weapon/ejection_component.gd`  
+**文件路径：** `classes/weapon/ejection_component.gd`
 **继承自：** `Node`
 
 ## 功能概述

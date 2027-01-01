@@ -107,11 +107,8 @@ BasePlayer
   revived         → PlayerAnimationController._on_revived()
 
 HealthSystem
-  wound_added     → 医疗 HUD / 后续治疗系统
-  organ_damaged  → 医疗 HUD / 后续器官机能系统
-  bone_fractured → 医疗 HUD / 后续移动惩罚系统
-  medically_died → 死亡类型/方向观察者
-  医疗死亡判定    → BasePlayer.die() → PlayerRagdollSystem
+  wound_added / organ_damaged / bone_fractured → 医疗状态观察者与调试反馈
+  medically_died → BasePlayer.die() → PlayerRagdollSystem
 
 WeaponManager
   weapon_changed  → BasePlayer._on_weapon_changed()
@@ -135,13 +132,13 @@ BaseWeapon
 | [PlayerMovementController](player/PlayerMovementController.md) | `classes/player/controller/player_movement_controller.gd` | 移动物理与信号发射 |
 | [StaminaSystem](player/StaminaSystem.md) | `classes/player/system/stamina_system.gd` | 冲刺消耗、体力恢复与喘气 |
 | [PlayerCollisionController](player/PlayerCollisionController.md) | `classes/player/controller/player_collision_controller.gd` | 主碰撞体唯一所有者、3D hitbox 包络动态拟合 |
-| [PlayerCameraController](player/PlayerCameraController.md) | `classes/player/controller/player_camera_controller.gd` | 摄像机挂载与5层程序化效果 |
+| [PlayerCameraController](player/PlayerCameraController.md) | `classes/player/controller/player_camera_controller.gd` | 摄像机挂载、ADS 过渡与镜头反馈 |
 | [ScreenPostProcess](player/ScreenPostProcess.md) | `classes/player/system/screen_post_process.gd` | 可独立挂载到 Camera3D 的多效果屏幕后处理模块 |
 | [PlayerAnimationController](player/PlayerAnimationController.md) | `classes/player/controller/player_animation_controller.gd` | 信号驱动的动画状态机 |
 | [PlayerRagdollSystem](player/PlayerRagdollSystem.md) | `classes/player/system/player_ragdoll_system.gd` | 死亡布娃娃开关 |
 | [ForceSystem](player/ForceSystem.md) | `classes/player/force/` | 通用力反馈：骨骼链衰减传播、姿态偏移与冲量缓存 |
 | [IKRig](player/IKRig.md) | `classes/player/ik/` | 双臂握枪 + 双脚贴地 IK，modifier 执行顺序 |
-| [WeaponObstructionDetector](player/WeaponObstructionDetector.md) | `Classes/Weapon/Weapon/weapon_obstruction_detector.gd` | 顶墙收枪射线检测 |
+| [WeaponObstructionDetector](player/WeaponObstructionDetector.md) | `classes/weapon/weapon_obstruction_detector.gd` | 枪口遮挡检测与持枪姿态反馈 |
 
 ---
 
@@ -229,7 +226,7 @@ BaseWeapon
 | 类 | 文件 | 说明 |
 |---|---|---|
 | [BaseWeapon](weapon/BaseWeapon.md) | `classes/weapon/base_weapon.gd` | 枪械根节点，管理组件与自动循环状态机 |
-| [WeaponConfig](weapon/WeaponConfig.md) | `classes/weapon/weapon_config.gd` | 武器基础参数（待重构，部分属性将移至配件） |
+| [WeaponConfig](weapon/WeaponConfig.md) | `classes/weapon/weapon_config.gd` | 机匣参数、后座物理、表现与预设配件 |
 | [WeaponManager](weapon/WeaponManager.md) | `classes/weapon/weapon_manager.gd` | 武器装备/切换/改装接口 |
 | [WeaponMovingPartsController](weapon/WeaponMovingPartsController.md) | `classes/weapon/weapon_moving_parts_controller.gd` | 枪机框/拉机柄位移驱动 |
 | [AmmoComponent](weapon/AmmoComponent.md) | `classes/weapon/ammo_component.gd` | 弹匣/膛内弹药状态 |
