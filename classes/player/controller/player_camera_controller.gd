@@ -42,8 +42,6 @@ signal ads_blend_changed(blend: float)
 
 
 # 公开属性 ────────────────────────────────────────────────
-var camera_mount: Node3D:
-	get: return _camera_mount
 # 可控状态以 BasePlayer.controllable 为唯一权威来源
 var controllable: bool:
 	get: return is_instance_valid(_player) and _player.controllable
@@ -754,8 +752,6 @@ func reset_weapon_pose_to_hip() -> void:
 # ============================================================
 # 武器 ADS 居中偏移
 # ============================================================
-func _update_weapon_spring(_delta: float) -> void:
-	refresh_weapon_pose()
 
 
 ## Update the independent weapon rig from the animated hand pose, then blend
@@ -778,10 +774,6 @@ func set_recoil_component(component: RecoilComponent) -> void:
 	_reset_recoil_camera()
 	if _recoil_component:
 		_recoil_component.physical_recoil_applied.connect(_on_physical_recoil_applied)
-
-
-func clear_recoil_component() -> void:
-	set_recoil_component(null)
 
 
 func get_recoil_component() -> RecoilComponent:
@@ -899,29 +891,6 @@ func set_ragdoll_camera_shake(active: bool) -> void:
 	_ragdoll_camera_shake_active = active
 	if not active:
 		_ragdoll_camera_shake_time = 0.0
-
-
-func _update_ragdoll_camera_shake(delta: float) -> Dictionary:
-	var shake_scale := clampf(float(_settings_service.get_value("graphics/death_camera_shake", 1.0)), 0.0, 1.0) if _settings_service else 1.0
-	if not _ragdoll_camera_shake_active or shake_scale <= 0.0:
-		return {"position": Vector3.ZERO, "rotation": Vector3.ZERO, "basis": Basis.IDENTITY}
-	_ragdoll_camera_shake_time += delta
-	var t := _ragdoll_camera_shake_time
-	var rotation_offset := Vector3(
-		sin(t * 7.1) * 0.005 + sin(t * 12.8 + 0.7) * 0.002,
-		sin(t * 5.7 + 1.4) * 0.004 + cos(t * 10.3) * 0.0015,
-		sin(t * 4.8 + 2.0) * 0.010 + cos(t * 8.6) * 0.003
-	)
-	var position_offset := Vector3(
-		sin(t * 6.3) * 0.0025,
-		cos(t * 5.1 + 0.5) * 0.0020,
-		sin(t * 4.2 + 1.1) * 0.0015
-	)
-	return {
-		"position": position_offset * shake_scale,
-		"rotation": rotation_offset * shake_scale,
-		"basis": Basis(Vector3.RIGHT, rotation_offset.x * shake_scale) * Basis(Vector3.UP, rotation_offset.y * shake_scale) * Basis(Vector3.FORWARD, rotation_offset.z * shake_scale)
-	}
 
 
 # ============================================================

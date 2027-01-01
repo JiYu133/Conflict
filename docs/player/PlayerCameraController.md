@@ -61,7 +61,6 @@ func initialize(
 
 | 属性 | 类型 | 说明 |
 |------|------|------|
-| `camera_mount` | `Node3D`（只读） | 当前活动的摄像机挂载点，通过 `_camera_mount` 私有变量暴露 |
 | `model_camera` | `Camera3D`（只读） | 模型自带的摄像机（如有），通过 `_model_camera` 私有变量暴露 |
 
 ---

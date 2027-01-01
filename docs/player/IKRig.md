@@ -42,8 +42,6 @@ SpineAimModifier → ForceBodyModifier → IKLegs → IKArms → PhysicalBoneSim
 ### 调整左手
 
 只需要移动 / 旋转护木或武器场景里的 `LeftHandWristTarget`：它的变换就是左手腕。
-`IKRig.capture_support_hand_marker()` 返回当前手腕在该 Marker 父节点空间中的变换，
-可用来把一个满意的动画姿态直接写回 Marker。
 
 ## 双脚
 

@@ -39,7 +39,7 @@ func initialize(player: BasePlayer, look: PlayerLookController, movement: Player
 
 
 func _physics_process(delta: float) -> void:
-	if not _player or not _config:
+	if not _player or not _config or _player.is_ai_player:
 		return
 	if not _player.is_alive or _player.is_ragdolled or not _player.is_on_floor() \
 			or not (_player.controllable or _player.is_ai_player):

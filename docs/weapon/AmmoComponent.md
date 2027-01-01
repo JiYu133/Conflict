@@ -66,12 +66,6 @@
 ### `apply_magazine_attachments(am: AttachmentManager) -> void`
 在附件管理器初始化完成后调用，读取扩容弹匣的额外容量并对所有弹匣追加 `null` 填充。
 
-### `get_magazine_count(idx: int) -> int`
-返回指定索引弹匣的剩余子弹数，越界返回 0。
-
-### `get_total_remaining() -> int`
-返回所有弹匣子弹数之和加上膛内弹（0 或 1）。
-
 ## 依赖关系
 
 - **依赖：** `WeaponConfig`（读取 `magazine_capacity`、`reserve_magazines`、`has_last_round_hold_open`）；`AttachmentManager`（读取 `get_total_magazine_capacity_bonus()`，仅在 `apply_magazine_attachments` 中使用）

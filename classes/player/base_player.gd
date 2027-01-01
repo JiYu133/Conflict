@@ -691,6 +691,8 @@ func reset_medical_presentation() -> void:
 		audio_controller.reset_medical_audio()
 
 
+# 生命周期
+
 func go_unconscious(
 	impact_direction: Vector3 = Vector3.ZERO,
 	impact_energy_j: float = 0.0,
@@ -806,6 +808,13 @@ func _activate_ragdoll(
 		death_type, impact_direction,
 		impact_energy_j, impact_mass_kg, impact_damage_type, inherited_velocity, play_death_animation
 	)
+
+
+func _bind_ragdoll_camera() -> void:
+	if not is_ai_player and camera_controller:
+		camera_controller.disable_camera(model_manager.skeleton)
+		camera_controller.set_ragdoll_camera_shake(true)
+
 
 
 func _bind_ragdoll_camera() -> void:

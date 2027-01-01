@@ -14,18 +14,12 @@ signal last_round_fired()
 ## 当前弹匣最后一发已打完
 
 
-
-
 signal bolt_hold_open_requested()##！！！    预留接口
 ##bolt_hold_open_requested` 
 ##信号是**故意的预留接口**，
 ##代码里目前没显式 `emit` 或连它，
 ##是给后续"拉机柄挂机"系统留的钩子——比如步枪打空后让拉机柄挂在后面、
 ##玩家按键（`L`）手动释放闭锁时让其他模块（动画/音效/UI）订阅响应
-
-
-
-
 
 
 ## 向枪机请求空仓挂机（由 BaseWeapon 判断是否允许挂起）
@@ -270,17 +264,4 @@ func recalculate_capacity(base_cap: int, bonus: int) -> void:
 			mag.resize(target)
 	ammo_count_changed.emit(get_current_magazine_count(), get_reserve_count())
 
-## 获取指定索引的弹匣余弹
-func get_magazine_count(idx: int) -> int:
-	if idx >= 0 and idx < magazines.size():
-		return magazines[idx].size()
-	return 0
 
-## 计算总剩余弹药数（所有弹匣 + 膛内）
-func get_total_remaining() -> int:
-	var total = 0
-	for mag in magazines:
-		total += mag.size()
-	if chambered_round:
-		total += 1
-	return total

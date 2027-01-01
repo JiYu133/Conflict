@@ -348,23 +348,6 @@ func get_collision_envelope() -> AABB:
 	return AABB(minimum, maximum - minimum) if has_center else AABB()
 
 
-func get_visual_body_bounds() -> AABB:
-	if not _player:
-		return AABB()
-	var merged := AABB()
-	var has_bounds := false
-	var player_inverse := _player.global_transform.affine_inverse()
-	for hitbox in _hitboxes:
-		if not is_instance_valid(hitbox):
-			continue
-		var bounds := hitbox.get_bounds_in_space(player_inverse)
-		if bounds.size == Vector3.ZERO:
-			continue
-		merged = merged.merge(bounds) if has_bounds else bounds
-		has_bounds = true
-	return merged if has_bounds else AABB()
-
-
 ## Resolves a presentation-safe snapshot of the most important external bleed.
 ## Visual components receive this world position through an injected Callable;
 ## they never traverse VitalsModel, Wound, or the player skeleton themselves.
@@ -489,11 +472,6 @@ func get_reload_speed_multiplier() -> float:
 	if not _player or not _player.stamina_system:
 		return 1.0
 	return _player.stamina_system.get_reload_speed_multiplier()
-
-
-## 当前疼痛等级（0.0–1.0）
-func get_pain_level() -> float:
-	return vitals.pain_level if vitals else 0.0
 
 
 ## 腿骨折或体力配置禁止时禁止跳跃

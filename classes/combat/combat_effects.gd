@@ -20,14 +20,10 @@ const FLOOR_POOL_ATLAS: Texture2D = preload("res://assets/textures/combat_effect
 const FLOOR_DROPLET_ATLAS: Texture2D = preload("res://assets/textures/combat_effects/floor_droplet_atlas.png")
 const WOUND_MARK_ATLAS: Texture2D = preload("res://assets/textures/combat_effects/wound_mark_atlas.png")
 
-const ENVIRONMENT_MASK: int = 1
 const ATLAS_COLUMNS: int = 2
 const ATLAS_VARIANT_COUNT: int = 4
 const FLOOR_POOL_ALPHA_CUTOFF: int = 64
-const MAX_WORLD_DECALS: int = 96
 const MAX_CHARACTER_DECALS: int = 18
-const WALL_TRACE_DISTANCE_M: float = 4.0
-const FLOOR_TRACE_DISTANCE_M: float = 3.0
 const STATIONARY_POOL_LOSS_ML: float = 70.0
 
 const BODY_PART_BONES: Dictionary = {
@@ -43,7 +39,6 @@ const BODY_PART_BONES: Dictionary = {
 	MedicalEnums.BodyPartId.RIGHT_CALF: [&"mixamorig_RightLeg"],
 }
 
-static var _world_decals: Array[WeakRef] = []
 
 var _player: BasePlayer = null
 var _health: HealthSystem = null
@@ -135,11 +130,6 @@ func _on_damage_taken(info: DamageInfo) -> void:
 	_spawn_character_wound(info)
 
 
-func _spawn_impact_droplets(info: DamageInfo) -> void:
-	# Disabled: only character wound decals are rendered.
-	return
-
-
 func _spawn_character_wound(info: DamageInfo) -> void:
 	if not _player.model_manager or not _player.model_manager.skeleton:
 		return
@@ -175,41 +165,9 @@ func _spawn_character_wound(info: DamageInfo) -> void:
 	_trim_character_decals()
 
 
-func _spawn_wall_splatter(info: DamageInfo) -> void:
-	# Disabled: world wall splatter is intentionally not rendered.
-	return
-
-
 func _spawn_floor_mark(pool: bool, external_rate: float = 0.0, scale_multiplier: float = 1.0) -> void:
 	# Disabled: ground droplets and pools are intentionally not rendered.
 	return
-
-
-func _spawn_world_decal(
-	texture: Texture2D,
-	position: Vector3,
-	normal: Vector3,
-	size_xz: Vector2,
-	lifetime: float,
-	node_name: String
-) -> void:
-	var parent := _world_parent()
-	if not parent:
-		return
-
-	var decal := _create_decal(texture, size_xz, 0.14)
-	decal.name = node_name
-	parent.add_child(decal)
-
-	var safe_normal := normal.normalized() if normal.length_squared() > 0.0001 else Vector3.UP
-	var random_twist := Basis(Quaternion(safe_normal, _rng.randf_range(-PI, PI)))
-	decal.global_transform = Transform3D(
-		random_twist * _basis_for_surface(safe_normal),
-		position + safe_normal * 0.012
-	)
-
-	_register_world_decal(decal)
-	_queue_free_after(decal, lifetime)
 
 
 func _create_decal(texture: Texture2D, size_xz: Vector2, projection_depth: float) -> Decal:
@@ -293,19 +251,6 @@ func _spawn_arterial_spurt(external_rate: float) -> void:
 	return
 
 
-func _make_droplet_mesh(radius: float) -> SphereMesh:
-	var mesh := SphereMesh.new()
-	mesh.radius = radius
-	mesh.height = radius * 2.0
-	mesh.radial_segments = 8
-	mesh.rings = 4
-	var material := StandardMaterial3D.new()
-	material.albedo_color = Color(0.34, 0.008, 0.018, 1.0)
-	material.roughness = 0.72
-	mesh.surface_set_material(0, material)
-	return mesh
-
-
 func _basis_for_surface(normal: Vector3, align_to_gravity: bool = false) -> Basis:
 	# Decal 沿局部 -Y 投射，因此局部 +Y 指向表面外侧。
 	var y_axis := normal.normalized()
@@ -322,19 +267,6 @@ func _basis_for_surface(normal: Vector3, align_to_gravity: bool = false) -> Basi
 	return Basis(x_axis, y_axis, z_axis).orthonormalized()
 
 
-func _register_world_decal(decal: Decal) -> void:
-	for i in range(_world_decals.size() - 1, -1, -1):
-		if not is_instance_valid(_world_decals[i].get_ref()):
-			_world_decals.remove_at(i)
-
-	_world_decals.append(weakref(decal))
-	while _world_decals.size() > MAX_WORLD_DECALS:
-		var oldest_ref := _world_decals.pop_front() as WeakRef
-		var oldest = oldest_ref.get_ref()
-		if is_instance_valid(oldest):
-			oldest.queue_free()
-
-
 func _trim_character_decals() -> void:
 	for i in range(_character_decals.size() - 1, -1, -1):
 		if not is_instance_valid(_character_decals[i]):
@@ -344,15 +276,6 @@ func _trim_character_decals() -> void:
 		var oldest: BoneAttachment3D = _character_decals.pop_front()
 		if is_instance_valid(oldest):
 			oldest.queue_free()
-
-
-func _queue_free_after(node: Node, seconds: float) -> void:
-	var node_ref: WeakRef = weakref(node)
-	get_tree().create_timer(seconds).timeout.connect(func() -> void:
-		var target = node_ref.get_ref()
-		if is_instance_valid(target):
-			target.queue_free()
-	)
 
 
 func _world_parent() -> Node:

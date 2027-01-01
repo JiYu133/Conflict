@@ -107,7 +107,6 @@ apply_changes()
 | `classes/ui/weapon_mod/weapon_preview.gd` | 在独立世界中重建武器、自动取景、旋转视角、投影挂载点 |
 | `classes/ui/weapon_mod/weapon_callout_layer.gd` | 绘制动态引线、节点圆环与取景角标 |
 | `classes/ui/weapon_mod/attachment_catalog.gd` | 扫描并缓存可用的 `AttachmentConfig` 资源，按槽位过滤和排序 |
-| `classes/ui/weapon_mod/weapon_mod_text.gd` | 集中维护所有玩家可见文案，便于后续本地化 |
 | `res/shaders/blueprint_grid.gdshader` | 在 GPU 上绘制蓝图网格背景，避免逐帧 `_draw()` 网格循环 |
 
 ### 对外接口

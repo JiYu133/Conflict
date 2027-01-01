@@ -8,7 +8,6 @@ const FONT_PATH := "res://assets/fonts/ConflictCJKUI.ttf"
 const SETTINGS_TEXT = preload("res://classes/services/settings_text.gd")
 const HISTORY_PATH := "user://console_history.cfg"
 const HISTORY_LIMIT := 50
-const DEBUG_API_SCRIPT := preload("res://classes/debug/debug_api.gd")
 
 const COL_BACKDROP := Color(0.0, 0.0, 0.0, 0.48)
 const COL_PANEL := Color(0.063, 0.067, 0.075, 0.92)

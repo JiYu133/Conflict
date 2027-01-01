@@ -39,23 +39,9 @@ func _ready() -> void:
 	])
 
 
-## Replace the runtime environment. Passing null restores standard sea-level data.
-func set_environment(config: BallisticEnvironmentConfig) -> void:
-	_environment = config if config else DEFAULT_ENVIRONMENT
-
-
-func get_environment() -> BallisticEnvironmentConfig:
-	return _environment
-
-
 ## Public material parsing entry point for map and gameplay code.
 static func get_surface_config(collider: Object) -> BallisticSurfaceConfig:
 	return BallisticSurfaceConfig.from_collider(collider)
-
-
-## Alias kept explicit for callers that prefer the word "resolve".
-static func resolve_surface_config(collider: Object) -> BallisticSurfaceConfig:
-	return get_surface_config(collider)
 
 
 ## Spawn a bullet at the muzzle. The source camera is deliberately not an input.
@@ -378,6 +364,3 @@ func _destroy_bullet_visual(b: Dictionary) -> void:
 	if is_instance_valid(tracer):
 		tracer.queue_free()
 
-
-func get_active_bullet_count() -> int:
-	return _bullets.size()

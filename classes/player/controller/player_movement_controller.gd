@@ -73,11 +73,6 @@ func suppress_sprint_until_release() -> void:
 func is_prone_rolling() -> bool:
 	return _prone_rolling
 
-func is_prone_roll_active() -> bool:
-	return _prone_rolling
-
-func get_prone_roll_direction() -> float:
-	return _prone_roll_direction
 
 func get_prone_roll_progress() -> float:
 	if not _prone_rolling or _prone_roll_duration <= 0.0:
@@ -169,12 +164,6 @@ func clear_test_motion() -> void:
 	if _player:
 		_player.velocity.x = 0.0
 		_player.velocity.z = 0.0
-
-
-func set_ai_motion_velocity(world_velocity: Vector3) -> void:
-	_ai_motion_active = true
-	_ai_motion_velocity = world_velocity
-	_set_locomotion_direction_from_world(world_velocity)
 
 
 func clear_ai_motion() -> void:

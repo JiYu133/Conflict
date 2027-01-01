@@ -161,6 +161,3 @@ extends Resource
 # 改装系统辅助
 # ============================================================
 
-func get_allowed_slot_types() -> Array[AttachmentSlot.SlotType]:
-	## 已弃用：槽位来源已改为场景 Marker3D，保留此方法仅为兼容旧调用方。
-	return supported_slots

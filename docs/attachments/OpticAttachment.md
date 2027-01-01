@@ -27,9 +27,6 @@
   - `BaseAttachment` — 父类，提供配件基础生命周期与数据接口
 - **被依赖：**
   - `IronSightAttachment`
-  - `RedDotAttachment`
-  - `HolographicAttachment`
-  - `ACOGAttachment`
 
 ## 注意事项
 

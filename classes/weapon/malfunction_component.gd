@@ -58,9 +58,6 @@ func get_jam_type() -> BoltComponent.JamType:
 		return BoltComponent.JamType.NONE  # 哑火不属于枪机卡弹，单独标志
 	return _bolt.get_jam_type()
 
-func is_misfired() -> bool:
-	return _is_misfired
-
 
 # ============================================================
 # 故障触发（由 BaseWeapon 在物理事件发生时调用）
@@ -98,18 +95,6 @@ func attempt_clearance() -> bool:
 		BoltComponent.JamType.DOUBLE_FEED:
 			return _clear_double_feed()
 	return true
-
-
-## 获取当前故障的总排障步骤数（供动画控制器查询）
-func get_clearance_steps() -> int:
-	if _is_misfired:
-		return 1
-	match _bolt.get_jam_type():
-		BoltComponent.JamType.STOVEPIPE:
-			return 1
-		BoltComponent.JamType.DOUBLE_FEED:
-			return 3
-	return 0
 
 
 # ============================================================

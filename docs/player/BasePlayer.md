@@ -33,7 +33,6 @@
 |------|------|---------|
 | `died` | 无 | `is_alive` 从 `true` 变为 `false` 时 |
 | `revived` | 无 | `is_alive` 从 `false` 变为 `true` 时 |
-| `faction_changed` | `new_faction: Faction` | 阵营变更时（枚举值已定义，信号声明存在，当前未见主动 emit） |
 
 ## 公开属性（Properties）
 
@@ -77,5 +76,4 @@
 
 ## 注意事项
 
-- `faction_changed` 信号已声明但代码中暂无主动 emit，外部若依赖该信号需自行调用或扩展 setter。
 - 模型加载前骨骼和武器挂点可能尚未就绪，组件应通过注入的状态提供者处理这种情况。

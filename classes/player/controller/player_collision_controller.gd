@@ -72,14 +72,6 @@ func initialize(
 	_ensure_collision_shape()
 
 
-## Replaces the source of player-local 3D envelope snapshots. The callable must
-## return AABB and should not expose nodes or mutable component state.
-func set_envelope_provider(provider: Callable) -> void:
-	_envelope_provider = provider
-	_has_sampled_envelope = false
-	_sample_elapsed = INF
-
-
 ## Authored stance transitions use the fallback pose geometry so a final-frame
 ## animation envelope change cannot replace the capsule in one physics tick.
 func set_envelope_sampling_enabled(enabled: bool) -> void:
@@ -140,12 +132,6 @@ func set_fallback_geometry(height: float, center_y: float) -> void:
 	_fallback_dirty = true
 
 
-## Returns the only environment collision shape owned by this component.
-## Callers may inspect it but must not replace its shape or write its transform.
-func get_collision_shape() -> CollisionShape3D:
-	return _collision_shape
-
-
 func get_capsule_axis() -> Vector3:
 	if not _collision_shape:
 		return Vector3.UP
@@ -161,47 +147,6 @@ func get_floor_contact_y() -> float:
 		capsule.radius,
 		get_capsule_axis()
 	)
-
-
-func get_vertical_extent() -> float:
-	if not _collision_shape or not (_collision_shape.shape is CapsuleShape3D):
-		return 0.0
-	var capsule := _collision_shape.shape as CapsuleShape3D
-	return _vertical_half_extent(capsule.height, capsule.radius, get_capsule_axis()) * 2.0
-
-
-func get_geometry_write_count() -> int:
-	return _geometry_write_count
-
-
-func get_envelope_sample_count() -> int:
-	return _envelope_sample_count
-
-
-## Test/debug inspection API. Normal gameplay consumes geometry_changed instead.
-func contains_envelope(envelope: AABB, tolerance: float = 0.002) -> bool:
-	if not _collision_shape or not (_collision_shape.shape is CapsuleShape3D):
-		return false
-	var capsule := _collision_shape.shape as CapsuleShape3D
-	var axis := get_capsule_axis()
-	for corner in _aabb_corners(envelope):
-		if not _capsule_contains_point(
-			corner,
-			_collision_shape.position,
-			axis,
-			capsule.height,
-			capsule.radius,
-			tolerance
-		):
-			return false
-	return true
-
-
-## Deterministic setup/test hook. Normal gameplay follows the same target from
-## _physics_process with speed limits and axis-switch stability.
-func refresh_immediately() -> void:
-	_update_geometry(0.0, true)
-	_sample_elapsed = 0.0
 
 
 func _physics_process(delta: float) -> void:

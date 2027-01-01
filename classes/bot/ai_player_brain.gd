@@ -149,10 +149,6 @@ func get_profile(context: StringName) -> AIProfile:
 	return default_profile
 
 
-func get_state_name() -> String:
-	return activity
-
-
 func _load_config(config: AIConfig) -> void:
 	ai_config = config
 	default_profile = config.get_profile("calm") if config else null
@@ -709,3 +705,95 @@ func _objective_arrival_distance(profile: AIProfile) -> float:
 
 func _now() -> float:
 	return Time.get_ticks_msec() / 1000.0
+
+
+func _on_damage_taken(info: DamageInfo) -> void:
+	if not _accept_hit_events:
+		return
+	if not info or not is_finite(info.amount) or info.amount <= 0.0:
+		return
+	var attacker := _get_damage_actor(info.source)
+	if attacker:
+		if attacker == bot or attacker.faction == bot.faction:
+			return
+	elif info.type not in [MedicalEnums.DamageType.BULLET, MedicalEnums.DamageType.FRAGMENT,
+			MedicalEnums.DamageType.EXPLOSION]:
+		return
+	# HealthSystem evaluates critical/unconscious state after emitting the hit.
+	# Make the decision on the next behavior tick, not inside the signal.
+	_pending_hit = info
+
+
+func _update_hit_response(delta: float, now: float) -> void:
+	if is_incapacitated():
+		_clear_hit_response()
+		return
+	_hit_engagement_time = maxf(0.0, _hit_engagement_time - delta)
+	if _hit_fallback_time > 0.0:
+		_hit_fallback_time = maxf(0.0, _hit_fallback_time - delta)
+		if _hit_range_to(_hit_fallback_position) <= retreat_profile.arrival_distance:
+			_hit_fallback_time = 0.0
+		# Keep one destination while moving rather than restarting on each hit.
+		_pending_hit = null
+		return
+	var hit := _pending_hit
+	_pending_hit = null
+	if not hit:
+		return
+	var attacker := _get_damage_actor(hit.source)
+	if is_threat(attacker) and _can_answer_hit(attacker):
+		if attacker != target:
+			target_acquired_time = now
+		target = attacker
+		_target_visible = true
+		_sight_timer = combat_profile.sight_check_interval
+		_hit_engagement_time = HIT_ENGAGEMENT_TIME
+		return
+	_hit_engagement_time = 0.0
+	_hit_fallback_position = _pick_hit_fallback_position(hit.direction)
+	_hit_fallback_time = HIT_FALLBACK_TIME
+
+
+func _can_answer_hit(attacker: BasePlayer) -> bool:
+	if bot.health_system.get_state() == MedicalEnums.HealthState.CRITICAL:
+		return false
+	if _hit_range_to(attacker.global_position) > combat_profile.weapon_distance:
+		return false
+	if not bot.weapon_manager:
+		return false
+	var weapon := bot.weapon_manager.current_weapon
+	var has_ammo := weapon and (weapon.has_chambered_round() or weapon.get_current_magazine_count() > 0 \
+			or weapon.get_reserve_ammo_count() > 0)
+	return has_ammo and can_see(attacker)
+
+
+func _pick_hit_fallback_position(incoming: Vector3) -> Vector3:
+	var away := incoming.slide(Vector3.UP) if incoming.is_finite() else Vector3.ZERO
+	if squad:
+		var rally := squad.blackboard.rally_position
+		var destination := rally if rally != Vector3.ZERO else squad.extraction_position
+		var offset := (destination - bot.global_position).slide(Vector3.UP)
+		if offset.length() > retreat_profile.arrival_distance and (away.is_zero_approx() or offset.dot(away) > 0.0):
+			return destination
+	if away.is_zero_approx():
+		away = bot.global_basis.z.slide(Vector3.UP)
+	return bot.global_position + away.normalized() * HIT_FALLBACK_DISTANCE
+
+
+func _hit_range_to(position: Vector3) -> float:
+	return (position - bot.global_position).slide(Vector3.UP).length()
+
+
+func _get_damage_actor(source: Node) -> BasePlayer:
+	var node := source
+	while is_instance_valid(node):
+		if node is BasePlayer:
+			return node as BasePlayer
+		node = node.get_parent()
+	return null
+
+
+func _clear_hit_response() -> void:
+	_pending_hit = null
+	_hit_engagement_time = 0.0
+	_hit_fallback_time = 0.0

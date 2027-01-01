@@ -72,38 +72,6 @@ func show_notification(entry: TopRightNotificationEntry) -> void:
 	_spawn_card(entry)
 
 
-## Convenience API for runtime gameplay messages such as malfunctions or medical instructions.
-func show_text(
-	notification_id: StringName,
-	text: String,
-	symbol: String = "",
-	icon: Texture2D = null,
-	display_order: int = 0,
-	duration: float = 4.0
-) -> TopRightNotificationEntry:
-	var entry := TopRightNotificationEntry.new()
-	entry.notification_id = notification_id
-	entry.text = text
-	entry.symbol = symbol
-	entry.icon = icon
-	entry.display_order = display_order
-	entry.duration = duration
-	show_notification(entry)
-	return entry
-
-
-## Shows or hides one registered notification without affecting the others.
-func set_notification_visible(notification_id: StringName, should_be_visible: bool) -> void:
-	var entry: TopRightNotificationEntry = _entries.get(notification_id)
-	if not entry:
-		return
-	entry.visible = should_be_visible
-	if should_be_visible:
-		show_notification(entry)
-	else:
-		dismiss_notification(notification_id)
-
-
 func dismiss_notification(notification_id: StringName) -> void:
 	_remove_from_queue(notification_id)
 	if _cards.has(notification_id):

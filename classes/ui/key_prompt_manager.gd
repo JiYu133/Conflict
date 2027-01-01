@@ -27,21 +27,6 @@ func _ready() -> void:
 
 # ── 公开 API ──────────────────────────────────────────────
 
-## 显示单条按键提示
-func show_prompt(entry: KeyPromptEntry) -> void:
-	if _active_cards.size() < config.max_visible_cards:
-		_spawn_card(entry)
-	else:
-		_queue.append(entry)
-
-
-## 显示一批提示；自动按 sort_order 排序后逐一调用 show_prompt
-func show_prompts(entries: Array) -> void:
-	var sorted := entries.duplicate()
-	sorted.sort_custom(func(a, b): return a.sort_order < b.sort_order)
-	for e in sorted:
-		show_prompt(e)
-
 
 ## 立即滑出所有可见卡片并清空队列
 func dismiss_all() -> void:

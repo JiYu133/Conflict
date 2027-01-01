@@ -22,6 +22,8 @@
 [ext_resource type="PackedScene" path="res://assets/map_assets/scatter_grass/grass_2.tscn" id="19_ngt7r"]
 [ext_resource type="Material" path="res://assets/map_assets/scatter_grass/interactive_grass_material.tres" id="20_interactive_grass"]
 
+[ext_resource type="PackedScene" path="res://assets/map/scatter_grass_trial.tscn" id="14_scatter_grass"]
+
 [sub_resource type="ProceduralSkyMaterial" id="ProceduralSkyMaterial_8k4i4"]
 sky_horizon_color = Color(0.66224277, 0.6717428, 0.6867428, 1)
 ground_horizon_color = Color(0.66224277, 0.6717428, 0.6867428, 1)

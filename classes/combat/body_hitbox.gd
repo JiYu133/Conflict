@@ -40,15 +40,6 @@ func get_body_part_id() -> MedicalEnums.BodyPartId:
 	return _part_id
 
 
-## Returns an axis-aligned envelope in another Node3D's local space. Only the
-## owning HealthSystem consumes this method; other components receive a merged
-## AABB value and never gain access to the hitbox node itself.
-func get_bounds(relative_to: Node3D) -> AABB:
-	if not relative_to:
-		return AABB()
-	return get_bounds_in_space(relative_to.global_transform.affine_inverse())
-
-
 ## Optimized owner-only variant used when several hitboxes share one target
 ## space. HealthSystem computes the player's inverse transform once per sample.
 func get_bounds_in_space(relative_inverse: Transform3D) -> AABB:

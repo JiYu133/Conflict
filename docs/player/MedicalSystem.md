@@ -404,7 +404,7 @@ channel_length = clamp(
 
 **继承自：** `Area3D`
 
-`BodyHitbox` 保存所属 `BodyPartId`，并持有一个部位碰撞体调试网格和若干内部结构调试网格。`get_bounds(relative_to)` 仅供拥有它的 `HealthSystem` 计算 3D `AABB`；其他组件只能取得合并后的值，不能持有或修改 hitbox 节点。`add_anatomy_debug_mesh(start, end, radius, color)` 创建沿结构线段排列的半透明 `CapsuleMesh`；退化线段显示为最小高度胶囊。
+`BodyHitbox` 保存所属 `BodyPartId`，并持有一个部位碰撞体调试网格和若干内部结构调试网格。其他组件只能取得 `HealthSystem` 合并后的值，不能持有或修改 hitbox 节点。`add_anatomy_debug_mesh(start, end, radius, color)` 创建沿结构线段排列的半透明 `CapsuleMesh`；退化线段显示为最小高度胶囊。
 
 `set_debug_visible()` 同时切换两类网格。`HealthSystem` 使用以下颜色：
 

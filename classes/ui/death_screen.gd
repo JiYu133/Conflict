@@ -43,23 +43,6 @@ func _ready() -> void:
 
 
 # 死亡时调用，开始渐黑+模糊
-func play_death(duration: float = -1.0) -> void:
-	var dur := duration if duration > 0.0 else fade_duration
-	_kill_tween()
-	_tween = create_tween().set_parallel(true)
-
-	# 黑屏渐入
-	_tween.tween_property(_dark_rect, "modulate:a", max_dark, dur)\
-		.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN)
-
-	# 模糊渐强（通过 shader parameter）
-	var mat := _blur_rect.material as ShaderMaterial
-	if mat:
-		_tween.tween_method(
-			func(v: float): mat.set_shader_parameter("blur_amount", v),
-			0.0, max_blur, dur
-		).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
-		_blur_rect.modulate.a = 1.0
 
 
 # 进入自由视角时调用，快速恢复
