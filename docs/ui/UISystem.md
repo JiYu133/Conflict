@@ -356,7 +356,6 @@ button.theme_type_variation = "AccentButton"
 
 ## 参考资源
 
-- [设置界面手动绘制指南](../../SETTINGS_UI_GUIDE.md)
 - [Godot 主题系统文档](https://docs.godotengine.org/en/stable/tutorials/ui/gui_using_theme_editor.html)
 - [Godot CanvasLayer 文档](https://docs.godotengine.org/en/stable/classes/class_canvaslayer.html)
 

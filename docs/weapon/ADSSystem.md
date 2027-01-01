@@ -76,7 +76,7 @@ ADS 下按住左 Alt（`hold_breath`）平滑屏息，松开后恢复呼吸；�
 
 ## 验证
 
-使用 Godot 4.7 执行：
+使用 Godot 4.8 执行：
 
 ```text
 godot --headless --path . --fixed-fps 60 res://tests/ads_system_runner.tscn

@@ -38,7 +38,6 @@ Conflict 正在围绕“进入战区 — 争夺目标 — 带队撤离”的战�
 
 - [开发文档索引](docs/README.md) — 各系统说明与技术文档
 - [项目架构概览](docs/ArchitectureHandoff.md) — 模块职责、运行入口与系统关系
-- [设置界面指南](SETTINGS_UI_GUIDE.md)
 - [动画重定向指南](ANIMATION_RETARGET_GUIDE.md)
 
 ## 参与开发

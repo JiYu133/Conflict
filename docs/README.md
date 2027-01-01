@@ -20,7 +20,7 @@
 
 ## 架构概览
 
-目录迁移及版本合并决策见 [队友代码集成说明](TeammateIntegration.md)。玩家配置、控制器、独立系统分别位于 `classes/player/config/`、`controller/`、`system/`，通用服务位于 `classes/services/`。
+玩家配置、控制器、独立系统分别位于 `classes/player/config/`、`controller/`、`system/`，通用服务位于 `classes/services/`。
 
 ```
 BasePlayer (CharacterBody3D)
@@ -212,7 +212,6 @@ BaseWeapon
 | 文档 | 说明 |
 |------|------|
 | [UI System Overview](ui/UISystem.md) | UI 架构、配色规范、组件索引、主题使用、CanvasLayer 层级管理 |
-| [Settings UI Guide](../SETTINGS_UI_GUIDE.md) | 设置界面手动绘制指南（Godot 编辑器操作步骤） |
 | [Weapon Mod Menu](ui/WeaponModMenu.md) | 3D 改装预览、草稿应用流程、操作说明与配件接入指南 |
 
 **核心组件**:
@@ -232,7 +231,6 @@ BaseWeapon
 | [BaseWeapon](weapon/BaseWeapon.md) | `classes/weapon/base_weapon.gd` | 枪械根节点，管理组件与自动循环状态机 |
 | [WeaponConfig](weapon/WeaponConfig.md) | `classes/weapon/weapon_config.gd` | 武器基础参数（待重构，部分属性将移至配件） |
 | [WeaponManager](weapon/WeaponManager.md) | `classes/weapon/weapon_manager.gd` | 武器装备/切换/改装接口 |
-| [武器交互与携行系统设计](weapon/WeaponInteractionDesign.md) | 概念设计 | 非格子背包、身体选弹匣、换弹/战术配件轮盘与单武器快捷键 |
 | [WeaponMovingPartsController](weapon/WeaponMovingPartsController.md) | `classes/weapon/weapon_moving_parts_controller.gd` | 枪机框/拉机柄位移驱动 |
 | [AmmoComponent](weapon/AmmoComponent.md) | `classes/weapon/ammo_component.gd` | 弹匣/膛内弹药状态 |
 | [BoltComponent](weapon/BoltComponent.md) | `classes/weapon/bolt_component.gd` | 枪机自动循环仿真 |
