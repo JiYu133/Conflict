@@ -1,6 +1,6 @@
 # SuppressorAttachment
 
-**文件路径：** `Classes/Weapon/WeaponAttachments/muzzles/suppressor.gd`  
+**文件路径：** `classes/weapon/weaponattachments/muzzles/suppressor.gd`
 **继承自：** `BaseAttachment`
 
 ## 功能概述

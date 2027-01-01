@@ -33,17 +33,21 @@
 | `get_slot_names() -> Array[String]` | 所有已注册槽位名（不直接暴露 _slots） |
 | `equip_to_slot(attachment, slot_name) -> bool` | 装入配件，扫描子槽，触发信号 |
 | `detach_from_slot(slot_name) -> BaseAttachment` | 卸下配件，递归清理子槽，从场景树移除 |
+| `apply_loadout(configs, offsets) -> String` | 校验并应用整套配件配置及导轨偏移；成功时返回空字符串，失败时返回原因 |
 | `get_slot(slot_name) -> AttachmentSlot` | 获取槽位节点 |
 | `get_slots() -> Array[AttachmentSlot]` | 获取所有已注册槽位 |
 | `find_first_available_slot_for(cfg) -> AttachmentSlot` | 先按 `preferred_slot_names` 找，再按场景顺序找第一个可接受且未占用的槽位 |
 | `get_all_attachments() -> Array[BaseAttachment]` | 所有已装配件 |
 | `get_attachment_in_slot(slot_name) -> BaseAttachment` | 指定槽位的配件 |
+| `get_attachment_config(config_script) -> AttachmentConfig` | 查找指定配置脚本类型的已装配件配置 |
+| `get_attachment_of_type(type) -> BaseAttachment` | 查找指定配件类型的首个已装实例 |
+| `get_active_optic() -> OpticAttachment` | 返回当前激活的光学瞄具 |
 | `set_rail_offset(slot_name, offset)` | 调整导轨配件前后位置（clamp 到 min/max） |
 | `get_rail_offset(slot_name) -> float` | 获取当前导轨偏移 |
 
-## 数值查询（读缓存，O(1)）
+## 缓存查询
 
-`get_total_spread_modifier(is_ads)` / `get_total_ads_speed_modifier()` / `get_total_attachment_weight()` / `get_total_length_modifier()` / `get_total_magazine_capacity_bonus()` / `suppresses_muzzle_flash()` / `suppresses_sound()` / `get_magnification()` / `get_fov_override()`
+以下汇总值在配件变更时重建缓存：`get_total_ads_speed_modifier()`、`get_total_attachment_weight()`、`get_total_length_modifier()`、`get_total_magazine_capacity_bonus()`、`suppresses_muzzle_flash()`、`suppresses_sound()`、`get_magnification()`、`get_fov_override()`。`get_active_optic()` 会遍历已装配件，不属于缓存查询。
 
 后座不再通过 AttachmentManager 汇总角度修正。`RecoilPhysicsModel` 直接读取当前配件实例的重量、质心、枪口燃气参数、握把支撑和枪托肩部接触点，重建真实物理结果。
 
@@ -56,7 +60,7 @@
 
 配置了非 0 `rail_offset` 的配件（不要求 `rail_adjustable`）在对齐结果基础上叠加 Z 轴偏移；对齐后的基准 Z 存在节点 meta `_rail_base_z` 里，当前实例的偏移存在 `_rail_offset` 里。`set_rail_offset()` 每次都从基准重新计算，不会累积漂移，也不会修改可能被预览武器和真枪共同引用的 `AttachmentConfig` 资源。`get_rail_offset()` 优先读取实例元数据，旧实例没有元数据时才回退到配置默认值。
 
-旧的 `auto_center`（运行时 AABB 居中）已移除——局部 AABB 在子节点带 transform 时结果不可靠，且业界（Arma Reforger 的 Slot/Snap、RoN 的手动偏移）均采用手动标记点方案。
+配件对齐使用显式 `SnapPoint`，未配置时以配件原点对齐；运行时不再根据 AABB 自动居中。
 
 ## 注意事项
 

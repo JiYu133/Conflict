@@ -1,6 +1,6 @@
 # ScreenPostProcess
 
-`ScreenPostProcess` 是独立的摄像机后处理模块，导入自桌面上的 `屏幕后处理1.5.gd`。它继承 `Camera3D`，在运行时按需创建全屏 `CanvasLayer` / `ColorRect` shader，可独立控制以下效果：
+`ScreenPostProcess` 是独立的摄像机后处理模块。它继承 `Camera3D`，在运行时按需创建全屏 `CanvasLayer` / `ColorRect` shader，可独立控制以下效果：
 
 - 动态模糊与景深
 - 色散、暗角、故障、鱼眼、噪点和像素化
