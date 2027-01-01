@@ -8,9 +8,8 @@
 
 ## 项目与代码基线
 
-- **项目**是 Godot 4 / GDScript 的拟真战术第一人称游戏。核心是全身角色、长短程视角与动画协作、模块化武器、医疗状态和小队遭遇战。项目配置声明 Godot 4.8 / Forward Plus，部分旧文档和运行器示例使用 4.7。启动前确认分支、引擎和原生插件版本。 [项目配置](../project.godot) · [项目简介](../README.md)
-- **快照**记录于 2026-12-31。可见本地分支是 `jiyu`，HEAD 为 `82992dc`，本地远端跟踪引用 `origin/jiyu` 为 `cf2aca6`。工作树另有范围很广的改动。下文模块梳理以可见工作树为主，独立推送的 `cf2aca6` 是转向及相关动画改动，不能用它判断工作树中其它功能的发布状态。
-- **证据顺序**优先看当前分支的场景和资源引用、运行入口及实际代码，其次看同版本模块文档。根 README 的开发勾选项有滞后，仓库已有 IK、布娃娃和医疗实现。多人是项目方向，本次未确认网络复制或联机运行入口。旧版 ADS 交接稿记录的是 2026-09-30 的另一分支。 [现行 ADS 文档](weapon/ADSSystem.md) · [历史 ADS 交接](weapon/ADS_NEXT_STEPS.md)
+- **项目**是 Godot 4 / GDScript 的拟真战术第一人称游戏。核心是全身角色、长短程视角与动画协作、模块化武器、医疗状态和小队遭遇战。项目配置声明 Godot 4.8 / Forward Plus。启动和运行测试前确认引擎及原生插件版本。 [项目配置](../project.godot) · [项目简介](../README.md)
+- **证据顺序**优先看当前分支的场景和资源引用、运行入口及实际代码，其次看同版本模块文档。根 README 的开发勾选项有滞后，仓库已有 IK、布娃娃和医疗实现。多人是项目方向，网络复制或联机运行入口仍需以实际代码确认。 [ADS 文档](weapon/ADSSystem.md)
 
 ## 运行入口与模块归属
 
@@ -26,7 +25,7 @@
 | 战斗、医疗、体力 | 命中由 `HitResolver` 转成 `DamageInfo`，`HealthSystem` 维护伤情和生理状态，`StaminaSystem` 管体力。控制权、受力、布娃娃、UI 通过信号或状态查询接入。 | [战斗](combat/BallisticsSystemOverview.md) · [医疗](player/MedicalSystem.md) · [体力](player/StaminaSystem.md) · [受力](player/ForceSystem.md) |
 | AI | `AIPlayerManager` 管生成，`AISquadCommander` 与共享 `AIBlackboard` 管小队信息，LimboAI 行为树管决策，`AIPlayerBrain` 经玩家接口执行移动与交互。 | [AI 架构](ai/AISystemOverview.md) |
 | 遭遇战 | `EncounterRules` 持有纯规则状态，`EncounterController` 采集区域和角色状态，`EncounterAIDirector` 将任务和撤退意图下发到 AI。HUD 消费规则事件。 | [遭遇战](encounter/EncounterSystemOverview.md) |
-| UI、控制权和服务 | `PlayerUILayer` 装配本地界面，`PlayerControlState` 仲裁控制锁和鼠标模式。设置、键位、日志和应用生命周期在 `classes/services/`。 | [界面](ui/UISystem.md) · [控制权](../classes/player/system/player_control_state.gd) · [现有组件接线](TeammateIntegration.md) |
+| UI、控制权和服务 | `PlayerUILayer` 装配本地界面，`PlayerControlState` 仲裁控制锁和鼠标模式。设置、键位、日志和应用生命周期在 `classes/services/`。 | [界面](ui/UISystem.md) · [控制权](../classes/player/system/player_control_state.gd) |
 
 玩家资源集中在 `assets/config/player/`，由 `PlayerConfig` 引用移动、相机、瞄准、模型查找、医疗、IK 等子资源。具体生效值以场景实际引用的 `.tres` 为准，脚本中的导出默认值只是回退。查错时先确认实例引用的配置和模型挂点。 [玩家配置入口](../assets/config/player/player_config.tres) · [模型节点约定](player/ModelLookupConfig.md)
 
